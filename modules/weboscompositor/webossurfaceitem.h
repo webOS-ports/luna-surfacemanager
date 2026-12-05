@@ -679,6 +679,7 @@ protected:
     virtual void mouseReleaseEvent(QMouseEvent *event) override;
     virtual void wheelEvent(QWheelEvent *event) override;
     virtual void touchEvent(QTouchEvent *event) override;
+    void touchUngrabEvent() override;
 
     virtual bool contains(const QPointF & point) const override;
 
@@ -700,6 +701,7 @@ private:
     // methods
     void setDisplayId(int id);
     bool getCursorFromSurface(QWaylandSurface *surface, int hotSpotX, int hotSpotY, QCursor& cursor);
+    void cancelTouches();
 
 private slots:
     void handleWindowChanged();
@@ -747,6 +749,13 @@ private:
     bool m_launchRequired;
     bool m_hasKeyboardFocus;
     bool m_grabKeyboardFocusOnClick;
+
+    // The seats with a finger on the surface, and its client: touchEvent()
+    // sends to the client itself, past QWaylandQuickItem's own record of
+    // them, so the item keeps this one to cancel those touches when it
+    // loses them - hidden, its surface changed or gone, or deleted.
+    QList<QPointer<QWaylandSeat>> m_touchingSeats;
+    QPointer<QWaylandClient> m_touchedClient;
 
     WebOSSurfaceGroup* m_surfaceGroup;
 
