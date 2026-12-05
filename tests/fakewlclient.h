@@ -25,6 +25,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <utility>
 
 #include <sys/socket.h>
 #include <unistd.h>
@@ -72,6 +73,20 @@ public:
         read();
         m_modifiers.clear();
         m_modifiersFor.clear();
+        m_events.clear();
+    }
+
+    //! The opcodes of the events sent to object \a id since clear(), in order.
+    QList<uint16_t> events(uint32_t id)
+    {
+        read();
+
+        QList<uint16_t> opcodes;
+        for (const Event &event : std::as_const(m_events)) {
+            if (event.id == id)
+                opcodes.append(event.opcode);
+        }
+        return opcodes;
     }
 
     //! The wl_keyboard.modifiers events sent to object \a id since clear().
@@ -88,6 +103,12 @@ public:
     }
 
 private:
+    struct Event
+    {
+        uint32_t id;
+        uint16_t opcode;
+    };
+
     static constexpr uint16_t kKeyboardModifiers = 4; // wl_keyboard.modifiers
 
     // Only the keyboards' events are of interest and they are the only ones
@@ -114,6 +135,8 @@ private:
             if (size < sizeof(header) || m_wire.size() < size)
                 break;
 
+            m_events.append({header[0], opcode});
+
             if (opcode == kKeyboardModifiers && size == kModifiersSize) {
                 uint32_t args[5];
                 std::memcpy(args, m_wire.constData() + sizeof(header), sizeof(args));
@@ -131,6 +154,7 @@ private:
     QByteArray m_wire;
     QList<Modifiers> m_modifiers;
     QList<uint32_t> m_modifiersFor;
+    QList<Event> m_events;
 };
 
 #endif // FAKE_WL_CLIENT_H

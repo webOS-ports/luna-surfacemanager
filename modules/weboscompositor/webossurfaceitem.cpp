@@ -131,6 +131,9 @@ WebOSSurfaceItem::WebOSSurfaceItem(WebOSCoreCompositor* compositor, QWaylandQuic
     setCursor(Qt::ArrowCursor);
 
     connect(this, &QQuickItem::windowChanged, this, &WebOSSurfaceItem::handleWindowChanged);
+    // A surface destroyed under a finger: the view drops it without
+    // surfaceChangedEvent().
+    connect(this, &QWaylandQuickItem::surfaceDestroyed, this, &WebOSSurfaceItem::cancelTouches);
     connect(surface, &QWaylandSurface::contentOrientationChanged, this, &WebOSSurfaceItem::contentOrientationChanged);
 
     connect(m_compositor, SIGNAL(cursorVisibleChanged()), this, SLOT(updateContainsMouse()));
@@ -148,6 +151,10 @@ WebOSSurfaceItem::~WebOSSurfaceItem()
     emit itemAboutToBeDestroyed();
 
     disconnect(this, &QQuickItem::windowChanged, this, &WebOSSurfaceItem::handleWindowChanged);
+
+    // ~QQuickItem() ungrabs the touches too, but by then this part of the
+    // item is gone and touchUngrabEvent() is not ours any more.
+    cancelTouches();
 
     sendCloseToGroupItems();
     if (isSurfaceGroupRoot())
@@ -578,11 +585,52 @@ void WebOSSurfaceItem::touchEvent(QTouchEvent *event)
             qDebug() << this << &e << seat;
 
         seat->sendFullTouchEvent(surface(), &e);
+
+        if (e.type() == QEvent::TouchBegin) {
+            m_touchedClient = surface()->client();
+            if (!m_touchingSeats.contains(seat))
+                m_touchingSeats.append(seat);
+        } else if (e.type() == QEvent::TouchEnd || e.type() == QEvent::TouchCancel) {
+            m_touchingSeats.removeAll(seat);
+        }
     } else {
         QWaylandQuickItem::touchEvent(event);
     }
 
     event->setAccepted(e.isAccepted());
+}
+
+/*
+ * The item lost the touches on it before they ended: it was hidden or taken
+ * out of the scene under a finger - a popup alert its client unmapped while
+ * it was being touched, say. The release then goes to no item, and the
+ * client never hears that the finger left: it holds the point as pressed
+ * and takes every later tap, in any of its windows, for a second finger, so
+ * nothing in it reacts to a tap again (an incoming call alert taken down
+ * under a finger when the caller hung up; hammerhead, 5 Dec 2026).
+ *
+ * QWaylandQuickItem::touchUngrabEvent() cancels the touches it recorded, but
+ * touchEvent() above sends past that record, so it found none. Cancel the
+ * ones recorded here.
+ */
+void WebOSSurfaceItem::touchUngrabEvent()
+{
+    cancelTouches();
+    QWaylandQuickItem::touchUngrabEvent();
+}
+
+/// Tells the client the touches on this item are over. Goes by the client
+/// recorded when they began, not by surface(): the surface may be gone.
+void WebOSSurfaceItem::cancelTouches()
+{
+    if (m_touchedClient) {
+        for (const QPointer<QWaylandSeat> &seat : std::as_const(m_touchingSeats)) {
+            if (seat)
+                seat->sendTouchCancelEvent(m_touchedClient);
+        }
+    }
+    m_touchingSeats.clear();
+    m_touchedClient.clear();
 }
 
 void WebOSSurfaceItem::hoverEnterEvent(QHoverEvent *event)
@@ -1935,6 +1983,11 @@ void WebOSSurfaceItem::releaseLastFrame()
 
 void WebOSSurfaceItem::surfaceChangedEvent(QWaylandSurface *newSurface, QWaylandSurface *oldSurface)
 {
+    // Touches on the old surface end with it: its client would not hear of
+    // them again.
+    if (oldSurface != newSurface)
+        cancelTouches();
+
     if (m_surfaceGrabbed && m_surfaceGrabbed == oldSurface) {
         qDebug() << "Change m_surfaceGrabbed" << m_surfaceGrabbed << "to newSurface" << newSurface;
         QWaylandSurfacePrivate::get(m_surfaceGrabbed)->deref();
