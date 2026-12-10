@@ -19,6 +19,9 @@
 
 #include <QObject>
 #include <QPointer>
+#include <QString>
+#include <QWaylandSeat>
+#include <QWaylandSurface>
 
 #include <wayland-server.h>
 #include <wayland-text-server-protocol.h>
@@ -68,6 +71,45 @@ public:
     void sendEntered();
     void sendLeft();
 
+    /*!
+     * Ends this activation because its surface's item lost the Qt focus: the
+     * input method's context ends and the client is told it has left, as
+     * before, and the activation comes back by itself once the item has the
+     * focus again and its surface the seat's keyboard (resumeIfFocused()).
+     * Only for the focus: a field that loses the input method to another field
+     * is not suspended, or both would come back. Call it only while this is the
+     * input method's active model.
+     *
+     * It has to, because a client does not ask twice. Chromium's text model
+     * keeps believing it is active after a leave - only its own deactivate
+     * clears that - so a field that was focused when its card went to the card
+     * stack showed a caret on its return, and its keys went past the input
+     * method as plain keys: no word suggestions, no auto-capitals.
+     */
+    void suspend();
+    bool isSuspended() const { return m_suspended; }
+
+    //! What the client last sent for its field, kept while the input method
+    //! is not listening, to hand to it again when an activation resumes. A
+    //! text model lives as long as one activation of a field, so none of it is
+    //! left over from another field.
+    struct FieldState {
+        bool hasContentType = false;
+        uint32_t hint = 0;
+        uint32_t purpose = 0;
+        bool hasEnterKeyType = false;
+        uint32_t enterKeyType = 0;
+        bool hasMaxTextLength = false;
+        uint32_t maxTextLength = 0;
+        bool hasSurroundingText = false;
+        QString surroundingText;
+        uint32_t cursor = 0;
+        uint32_t anchor = 0;
+        //! Whether the client last asked for the panel to be shown.
+        bool panelRequested = false;
+    };
+    const FieldState &fieldState() const { return m_fieldState; }
+
     static void textModelSetSurroundingText(struct wl_client *client, struct wl_resource *resource, const char *text, uint32_t cursor, uint32_t anchor);
     static void textModelActivate(struct wl_client *client, struct wl_resource *resource, uint32_t serial, struct wl_resource *seat, struct wl_resource *surface);
     static void textModelDeactivate(struct wl_client *client, struct wl_resource *resource, struct wl_resource *seat);
@@ -108,9 +150,13 @@ public slots:
     void sendInputPanelState(const WaylandInputPanel::InputPanelState state) const;
     void sendInputPanelRect(const QRect& geometry) const;
     void handleActiveFocusChanged();
+    void handleKeyboardFocusChanged(QWaylandSurface *newFocus, QWaylandSurface *oldFocus);
 
 signals:
     void activated();
+    //! An activation the compositor had suspended is back: the context starts
+    //! the input method again and hands it fieldState().
+    void resumed();
     void deactivated();
     void destroyed();
     void reset(uint32_t serial);
@@ -128,6 +174,19 @@ signals:
 private:
     static const struct text_model_interface textModelImplementation;
 
+    //! Follow the focus of the surface the client activated on: its item's Qt
+    //! focus and the seat's keyboard focus, which are not the same thing.
+    void watchFocus(QWaylandSurface *surface);
+    //! Whether the surface the client activated on has both foci right now.
+    bool surfaceHasFocus() const;
+    //! Resume a suspended activation if its surface has the focus back. Run
+    //! queued from the focus signals, so that the item's focusInEvent() has
+    //! given the surface the seat's keyboard first.
+    void resumeIfFocused();
+    //! Only one field per input method is brought back: the last one to be
+    //! suspended, and none once another field is active. Forgets the others'.
+    void claimResume(bool suspended);
+
     QPointer<WaylandInputMethod> m_inputMethod;
     WaylandInputMethodContext* m_context;
     struct ::wl_resource* m_resource;
@@ -139,5 +198,12 @@ private:
     QRect m_cursorRectangle;
     bool m_hasCursorRectangle = false;
     QScopedPointer<WaylandTextModelDelegate> m_delegate;
+    //! The surface the client asked to activate on, as an object that knows
+    //! when it is gone: m_surface is a bare resource.
+    QPointer<QWaylandSurface> m_focusSurface;
+    //! The seat whose keyboard focus is followed.
+    QPointer<QWaylandSeat> m_seat;
+    bool m_suspended = false;
+    FieldState m_fieldState;
 };
 #endif

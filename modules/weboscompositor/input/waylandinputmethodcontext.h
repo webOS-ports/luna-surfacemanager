@@ -88,6 +88,10 @@ public:
 
 public slots:
     void activateTextModel();
+    //! The text model's activation is back after the compositor suspended it
+    //! (WaylandTextModel::suspend()): the input method is activated as for the
+    //! client, and then handed what the client had said about its field.
+    void resumeTextModel();
     void deactivateTextModel();
     void destroyTextModel();
     void updateContentType(uint32_t hint, uint32_t purpose);
@@ -121,6 +125,9 @@ private:
 
     void cleanup();
     void releaseGrab();
+    //! Sends the input method the text model's FieldState, as the client sent
+    //! it when the field was first activated.
+    void replayFieldState();
 
     //! The keyboard whose focused surface key() and modifiers() deliver to.
     static WebOSKeyboard *focusKeyboard(WaylandInputMethodContext *that);
@@ -142,6 +149,10 @@ private:
     QScopedPointer<WaylandInputMethodContextDelegate> m_delegate;
     //! Sends the panel rectangle again when the client moves under it.
     InputPanelRectFollower *m_panelRectFollower = nullptr;
+    //! Set by resumeTextModel(): the activation under way is a resumed one, and
+    //! the field's state is replayed once the input method has its context -
+    //! which may be later, when the input method has to be started first.
+    bool m_replayPending = false;
 };
 
 #endif //WAYLANDINPUTMETHOD_H

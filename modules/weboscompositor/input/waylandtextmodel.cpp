@@ -120,6 +120,95 @@ void WaylandTextModel::sendLeft()
     m_delegate->sendLeft(m_resource);
 }
 
+namespace {
+//! The text models waiting to resume. Each forgets its place when it goes.
+QList<QPointer<WaylandTextModel>> &suspendedModels()
+{
+    static QList<QPointer<WaylandTextModel>> models;
+    return models;
+}
+}
+
+void WaylandTextModel::claimResume(bool suspended)
+{
+    QList<QPointer<WaylandTextModel>> &s_suspendedModels = suspendedModels();
+    for (const QPointer<WaylandTextModel> &other : std::as_const(s_suspendedModels)) {
+        if (other && other != this && other->m_inputMethod == m_inputMethod)
+            other->m_suspended = false;
+    }
+    s_suspendedModels.removeIf([](const QPointer<WaylandTextModel> &model) {
+        return !model || !model->m_suspended;
+    });
+
+    m_suspended = suspended;
+    if (suspended && !s_suspendedModels.contains(this))
+        s_suspendedModels.append(this);
+}
+
+void WaylandTextModel::suspend()
+{
+    // Ends the input method's context, which tells the client it has left.
+    if (m_inputMethod)
+        m_inputMethod->deactivate();
+    claimResume(true);
+}
+
+void WaylandTextModel::watchFocus(QWaylandSurface *surface)
+{
+    m_focusSurface = surface;
+
+    // We are interested in when the surface gets unfocused, and focused again.
+    if (m_surfaceItem)
+        connect(m_surfaceItem.data(), &QQuickItem::activeFocusChanged,
+                this, &WaylandTextModel::handleActiveFocusChanged, Qt::UniqueConnection);
+
+    QWaylandSeat *seat = m_inputMethod ? m_inputMethod->inputDevice() : nullptr;
+    if (seat == m_seat)
+        return;
+    if (m_seat)
+        disconnect(m_seat.data(), &QWaylandSeat::keyboardFocusChanged,
+                   this, &WaylandTextModel::handleKeyboardFocusChanged);
+    m_seat = seat;
+    if (m_seat)
+        connect(m_seat.data(), &QWaylandSeat::keyboardFocusChanged,
+                this, &WaylandTextModel::handleKeyboardFocusChanged, Qt::UniqueConnection);
+}
+
+bool WaylandTextModel::surfaceHasFocus() const
+{
+    if (!m_focusSurface || !m_surfaceItem || !m_inputMethod)
+        return false;
+
+    const QWaylandSeat *seat = m_inputMethod->inputDevice();
+    return seat && seat->keyboardFocus() == m_focusSurface && m_surfaceItem->hasActiveFocus();
+}
+
+void WaylandTextModel::resumeIfFocused()
+{
+    // Read once: the signals setInputMethod() emits run other code.
+    WebOSSurfaceItem *item = m_surfaceItem.data();
+    if (!m_suspended || m_active || !m_focusSurface || !item)
+        return;
+
+    // The input method may have gone and come back while this was suspended:
+    // look it up again, as an activation does.
+    WaylandInputMethod *method = m_factory ? m_factory->findInputMethod(item->displayId())
+                                           : m_inputMethod.data();
+    if (!method)
+        return;
+    setInputMethod(method, item);
+
+    if (!method->allowed() || !surfaceHasFocus())
+        return;
+
+    const QWaylandSurface *surface = m_focusSurface.data();
+    qInfo() << this << "resumes on" << surface << "- its surface has the keyboard again";
+    m_surface = surface->resource();
+    claimResume(false);
+    m_active = true;
+    emit resumed();
+}
+
 void WaylandTextModel::sendInputPanelState(const WaylandInputPanel::InputPanelState state) const
 {
     m_delegate->sendInputPanelState(m_resource, state);
@@ -133,6 +222,10 @@ void WaylandTextModel::sendInputPanelRect(const QRect& geometry) const
 void WaylandTextModel::textModelSetSurroundingText(struct wl_client *client, struct wl_resource *resource, const char *text, uint32_t cursor, uint32_t anchor)
 {
     WaylandTextModel* that = static_cast<WaylandTextModel*>(resource->data);
+    that->m_fieldState.hasSurroundingText = true;
+    that->m_fieldState.surroundingText = QString::fromUtf8(text);
+    that->m_fieldState.cursor = cursor;
+    that->m_fieldState.anchor = anchor;
     emit that->surroundingTextChanged(QString(text), cursor, anchor);
 
 }
@@ -198,18 +291,27 @@ void WaylandTextModel::textModelActivate(struct wl_client *client, struct wl_res
 
     QWaylandSurface *surfaceFocused = that->m_inputMethod->inputDevice()->keyboardFocus();
     if (surfaceFocused != surfaceRequested) {
-        qWarning() << "activation declined for non-focused surface:" << surfaceRequested << "focused:" << surfaceFocused;
+        /*
+         * Not dropped: kept until the surface has the keyboard. An application
+         * opened from a notification focuses its field while its card is still
+         * on the way in, before the shell hands the card the keyboard, and it
+         * does not ask a second time. The field then showed a caret that took
+         * no input method, until it was tapped.
+         */
+        qWarning() << "activation declined for non-focused surface:" << surfaceRequested
+                   << "focused:" << surfaceFocused << "- held until it has the keyboard";
         that->sendLeft();
+        that->m_surface = surface;
+        that->watchFocus(surfaceRequested);
+        that->claimResume(true);
         return;
     }
 
     if (!that->isActive()) {
         that->m_surface = surface;
         that->m_active = true;
-
-        // We are interested in when the surface gets unfocused
-        QWaylandQuickItem *item = static_cast<QWaylandQuickItem *>(surfaceRequested->views().first()->renderObject());
-        connect(item, &QQuickItem::activeFocusChanged, that, &WaylandTextModel::handleActiveFocusChanged, Qt::UniqueConnection);
+        that->watchFocus(surfaceRequested);
+        that->claimResume(false);
 
         emit that->activated();
     } else {
@@ -267,12 +369,17 @@ void WaylandTextModel::textModelSetCursorRectangle(struct wl_client *client, str
 void WaylandTextModel::textModelSetContentType(struct wl_client *client, struct wl_resource *resource, uint32_t hint, uint32_t purpose)
 {
     WaylandTextModel* that = static_cast<WaylandTextModel*>(resource->data);
+    that->m_fieldState.hasContentType = true;
+    that->m_fieldState.hint = hint;
+    that->m_fieldState.purpose = purpose;
     emit that->contentTypeChanged(hint, purpose);
 }
 
 void WaylandTextModel::textModelSetEnterKeyType(struct wl_client *client, struct wl_resource *resource, uint32_t enter_key_type)
 {
     WaylandTextModel* that = static_cast<WaylandTextModel*>(resource->data);
+    that->m_fieldState.hasEnterKeyType = true;
+    that->m_fieldState.enterKeyType = enter_key_type;
     emit that->enterKeyTypeChanged(enter_key_type);
 }
 
@@ -295,6 +402,8 @@ void WaylandTextModel::textModelCommit(struct wl_client *client, struct wl_resou
 void WaylandTextModel::textModelSetMaxTextLength(struct wl_client *client, struct wl_resource *resource, uint32_t length)
 {
     WaylandTextModel* that = static_cast<WaylandTextModel*>(resource->data);
+    that->m_fieldState.hasMaxTextLength = true;
+    that->m_fieldState.maxTextLength = length;
     emit that->maxTextLengthChanged(length);
 }
 
@@ -307,6 +416,8 @@ void WaylandTextModel::textModelSetPlatformData(struct wl_client *client, struct
 void WaylandTextModel::textModelShowInputPanel(struct wl_client *client, struct wl_resource *resource)
 {
     WaylandTextModel* that = static_cast<WaylandTextModel*>(resource->data);
+    // Kept also while not active, for the activation that resumes.
+    that->m_fieldState.panelRequested = true;
     if (that->isActive()) {
         emit that->showInputPanel();
     }
@@ -315,6 +426,7 @@ void WaylandTextModel::textModelShowInputPanel(struct wl_client *client, struct 
 void WaylandTextModel::textModelHideInputPanel(struct wl_client *client, struct wl_resource *resource)
 {
     WaylandTextModel* that = static_cast<WaylandTextModel*>(resource->data);
+    that->m_fieldState.panelRequested = false;
     if (that->isActive()) {
         emit that->hideInputPanel();
     }
@@ -350,11 +462,41 @@ void WaylandTextModel::destroyTextModel(struct wl_resource *resource)
 void WaylandTextModel::handleActiveFocusChanged()
 {
     QWaylandQuickItem *item = qobject_cast<QWaylandQuickItem *>(sender());
+    if (!item)
+        return;
 
-    if (item && !item->hasActiveFocus() && m_active && m_inputMethod->isActiveModel(this)) {
-        qWarning() << "deactivate the current context as the surface item initiated it gets unfocused" << item;
-        m_inputMethod->deactivate();
+    if (!item->hasActiveFocus()) {
+        if (m_active && m_inputMethod && m_inputMethod->isActiveModel(this)) {
+            qWarning() << "deactivate the current context as the surface item initiated it gets unfocused" << item;
+            suspend();
+        }
+        return;
     }
+
+    // Queued: the item's focusInEvent() gives its surface the seat's keyboard,
+    // and resuming needs that done. Posted to this, so it is dropped with it.
+    if (m_suspended)
+        QMetaObject::invokeMethod(this, [this] { resumeIfFocused(); }, Qt::QueuedConnection);
+}
+
+/*
+ * The seat's keyboard coming back to the surface can be what completes its
+ * focus: an activation the client asked for while the keyboard was elsewhere
+ * is held until then.
+ *
+ * Its going elsewhere ends nothing. A touch on another surface - an
+ * application's dashboard, say - moves the seat's keyboard there and leaves
+ * the Qt focus, and with it the keys, where it was: the input method's grab
+ * goes on taking them and typing them into this field, as it always has. Ended
+ * here, those keys would be dropped instead, the field's item having the Qt
+ * focus but no longer the keyboard.
+ */
+void WaylandTextModel::handleKeyboardFocusChanged(QWaylandSurface *newFocus, QWaylandSurface *oldFocus)
+{
+    Q_UNUSED(oldFocus);
+
+    if (m_suspended && m_focusSurface && newFocus == m_focusSurface)
+        QMetaObject::invokeMethod(this, [this] { resumeIfFocused(); }, Qt::QueuedConnection);
 }
 
 void WaylandTextModel::setDelegate(WaylandTextModelDelegate *delegate)
