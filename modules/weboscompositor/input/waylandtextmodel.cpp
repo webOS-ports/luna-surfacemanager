@@ -147,9 +147,10 @@ void WaylandTextModel::claimResume(bool suspended)
 
 void WaylandTextModel::suspend()
 {
-    // Ends the input method's context, which tells the client it has left.
+    // Ends the input method's context without telling the client: see the header.
     if (m_inputMethod)
-        m_inputMethod->deactivate();
+        m_inputMethod->suspend();
+    m_active = false;
     claimResume(true);
 }
 

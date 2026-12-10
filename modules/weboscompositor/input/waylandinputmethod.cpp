@@ -185,6 +185,12 @@ void WaylandInputMethod::deactivate()
     }
 }
 
+void WaylandInputMethod::suspend()
+{
+    if (m_activeContext)
+        m_activeContext->suspend();
+}
+
 bool WaylandInputMethod::isActiveModel(WaylandTextModel *model) const
 {
     return m_activeContext && m_activeContext->textModel() == model;

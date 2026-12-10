@@ -80,6 +80,9 @@ public:
     wl_resource* handle() { return m_resource; }
 
     void deactivate();
+    //! deactivate() without the leave: the text model keeps its client's
+    //! activation for when it resumes (WaylandTextModel::suspend()).
+    void suspend();
     void maybeDestroy();
 
     WaylandTextModel* textModel() const { return m_textModel; }

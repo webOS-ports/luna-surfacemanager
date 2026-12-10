@@ -374,6 +374,14 @@ void WaylandInputMethodContext::deactivate()
     }
 }
 
+void WaylandInputMethodContext::suspend()
+{
+    if (m_textModel && m_textModel->isActive()) {
+        cleanup();
+        updatePanelState(WaylandInputPanel::InputPanelHidden);
+    }
+}
+
 void WaylandInputMethodContext::updatePanelState(const WaylandInputPanel::InputPanelState state)
 {
     if (state == WaylandInputPanel::InputPanelHidden)

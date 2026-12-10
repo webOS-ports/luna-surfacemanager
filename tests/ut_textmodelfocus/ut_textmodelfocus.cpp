@@ -20,6 +20,9 @@
 // about it - because the client does not ask again. Measured on a Q25: a field
 // that was focused when its card went to the card stack showed a caret when the
 // card came back, and its keys went past the input method.
+//
+// The client is not told it has left while suspended: Chromium drops its text
+// model on a leave, and with it the field that was to come back.
 
 #include "waylandinputmethod.h"
 #include "waylandinputmethodcontext.h"
@@ -291,7 +294,7 @@ void Ut_TextModelFocus::testFieldComesBackWithItsSurface()
 
     focus(m_b);
     QCOMPARE(imeEvents().count(kDeactivate), 1);
-    QCOMPARE(m_a->fieldEvents(field).count(kLeave), 1);
+    QCOMPARE(m_a->fieldEvents(field).count(kLeave), 0);
 
     m_ime->clear();
     m_a->wire.clear();
@@ -381,6 +384,7 @@ void Ut_TextModelFocus::testShellTakingTheFocusEndsTheFieldUntilItIsBack()
     QVERIFY(!m_a->item->hasActiveFocus());
     QCOMPARE(s_seat->keyboardFocus(), m_a->surface);
     QCOMPARE(imeEvents().count(kDeactivate), 1);
+    QCOMPARE(m_a->fieldEvents(field).count(kLeave), 0);
 
     m_ime->clear();
     m_a->wire.clear();

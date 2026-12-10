@@ -72,19 +72,22 @@ public:
     void sendLeft();
 
     /*!
-     * Ends this activation because its surface's item lost the Qt focus: the
-     * input method's context ends and the client is told it has left, as
-     * before, and the activation comes back by itself once the item has the
-     * focus again and its surface the seat's keyboard (resumeIfFocused()).
-     * Only for the focus: a field that loses the input method to another field
-     * is not suspended, or both would come back. Call it only while this is the
-     * input method's active model.
+     * Suspends this activation because its surface's item lost the Qt focus:
+     * the input method's context ends and the panel is hidden, and the
+     * activation comes back by itself once the item has the focus again and
+     * its surface the seat's keyboard (resumeIfFocused()). Only for the focus:
+     * a field that loses the input method to another field is not suspended,
+     * or both would come back. Call it only while this is the input method's
+     * active model.
      *
-     * It has to, because a client does not ask twice. Chromium's text model
-     * keeps believing it is active after a leave - only its own deactivate
-     * clears that - so a field that was focused when its card went to the card
-     * stack showed a caret on its return, and its keys went past the input
-     * method as plain keys: no word suggestions, no auto-capitals.
+     * The client is not sent a leave. Chromium drops its text model on a leave
+     * and makes a new one only when the page's text input state changes, which
+     * its window getting the focus back is not. Measured on a Q25: with a leave
+     * the field that was focused when its card went to the card stack had no
+     * text model left on its return - the caret showed, and the keys took no
+     * input method - until the card was minimized and opened once more.
+     * Without one it keeps the model and believes it active, and the enter of
+     * the resume is all it needs.
      */
     void suspend();
     bool isSuspended() const { return m_suspended; }
