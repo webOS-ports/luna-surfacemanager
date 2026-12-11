@@ -76,6 +76,21 @@ public:
         m_events.clear();
     }
 
+    //! The opcodes of the events sent since clear() to objects the compositor
+    //! made itself, such as an input method context, in order. libwayland
+    //! gives those ids from 0xff000000 (WL_SERVER_ID_START, not exported).
+    QList<uint16_t> serverObjectEvents()
+    {
+        read();
+
+        QList<uint16_t> opcodes;
+        for (const Event &event : std::as_const(m_events)) {
+            if (event.id >= kServerIdStart)
+                opcodes.append(event.opcode);
+        }
+        return opcodes;
+    }
+
     //! The opcodes of the events sent to object \a id since clear(), in order.
     QList<uint16_t> events(uint32_t id)
     {
@@ -110,6 +125,7 @@ private:
     };
 
     static constexpr uint16_t kKeyboardModifiers = 4; // wl_keyboard.modifiers
+    static constexpr uint32_t kServerIdStart = 0xff000000;
 
     // Only the keyboards' events are of interest and they are the only ones
     // shaped like this one: serial and four more words, after the two-word

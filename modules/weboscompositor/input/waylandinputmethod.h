@@ -109,6 +109,9 @@ public:
 
 public slots:
     void deactivate();
+    //! Ends the active context as deactivate() does, without a leave to its
+    //! client: WaylandTextModel::suspend().
+    void suspend();
     void contextActivated();
     void contextDeactivated();
 

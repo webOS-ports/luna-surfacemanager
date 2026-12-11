@@ -81,6 +81,7 @@ WaylandInputMethodContext::WaylandInputMethodContext(WaylandInputMethod* inputMe
         this);
 
     connect(model, SIGNAL(activated()), this, SLOT(activateTextModel()));
+    connect(model, SIGNAL(resumed()), this, SLOT(resumeTextModel()));
     connect(model, SIGNAL(deactivated()), this, SLOT(deactivateTextModel()));
     connect(model, SIGNAL(destroyed()), this, SLOT(destroyTextModel()));
     connect(model, SIGNAL(contentTypeChanged(uint32_t, uint32_t)),
@@ -373,6 +374,14 @@ void WaylandInputMethodContext::deactivate()
     }
 }
 
+void WaylandInputMethodContext::suspend()
+{
+    if (m_textModel && m_textModel->isActive()) {
+        cleanup();
+        updatePanelState(WaylandInputPanel::InputPanelHidden);
+    }
+}
+
 void WaylandInputMethodContext::updatePanelState(const WaylandInputPanel::InputPanelState state)
 {
     if (state == WaylandInputPanel::InputPanelHidden)
@@ -483,6 +492,44 @@ void WaylandInputMethodContext::activateTextModel()
     emit activated();
     if (m_textModel)
         m_textModel->sendEntered();
+
+    if (m_replayPending)
+        replayFieldState();
+}
+
+void WaylandInputMethodContext::resumeTextModel()
+{
+    m_replayPending = true;
+    activateTextModel();
+}
+
+/*
+ * A client says what its field is right after it activates it, and not again
+ * until something changes. An activation the compositor resumes has no client
+ * request behind it, so without this the input method would start on an empty
+ * field of no particular kind: no auto-capital at the start of a sentence, and
+ * the letters of a number field. The panel is asked for again only if the
+ * client had asked for it.
+ */
+void WaylandInputMethodContext::replayFieldState()
+{
+    m_replayPending = false;
+    if (!m_textModel || !m_resource)
+        return;
+
+    const WaylandTextModel::FieldState &state = m_textModel->fieldState();
+    if (state.hasSurroundingText)
+        updateSurroundingText(state.surroundingText, state.cursor, state.anchor);
+    if (state.hasContentType)
+        updateContentType(state.hint, state.purpose);
+    if (state.hasEnterKeyType)
+        updateEnterKeyType(state.enterKeyType);
+    if (state.hasMaxTextLength)
+        maxTextLengthTextModel(state.maxTextLength);
+    commit();
+
+    if (state.panelRequested)
+        showInputPanel();
 }
 
 void WaylandInputMethodContext::continueTextModelActivation()
