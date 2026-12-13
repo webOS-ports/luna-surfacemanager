@@ -52,6 +52,7 @@ class WEBOS_COMPOSITOR_EXPORT WebOSCompositorWindow : public QQuickView {
     Q_PROPERTY(int outputGeometryPendingInterval READ outputGeometryPendingInterval WRITE setOutputGeometryPendingInterval NOTIFY outputGeometryPendingIntervalChanged)
     Q_PROPERTY(bool cursorVisible READ cursorVisible NOTIFY cursorVisibleChanged)
     Q_PROPERTY(bool displayPowerOn READ displayPowerOn NOTIFY displayPowerOnChanged)
+    Q_PROPERTY(QString displayPowerState READ displayPowerState NOTIFY displayPowerStateChanged)
     Q_PROPERTY(QQuickItem *viewsRoot READ viewsRoot WRITE setViewsRoot NOTIFY viewsRootChanged)
     // State for App mirroring
     Q_PROPERTY(AppMirroringState appMirroringState READ appMirroringState NOTIFY appMirroringStateChanged)
@@ -75,6 +76,15 @@ public:
     };
     Q_ENUM(AppMirroringState);
 
+    // What setDisplayPowerState() did.
+    enum DisplayPowerResult {
+        DisplayPowerApplied,
+        DisplayPowerInvalidState,   // not one of on, off, doze, dozeSuspend
+        DisplayPowerNoScreen,       // no platform screen for this window
+        DisplayPowerUnsupported     // the platform has no such mode; the panel is as it was
+    };
+    Q_ENUM(DisplayPowerResult);
+
     WebOSCompositorWindow(QString screenName = QString(), QString geometryString = QString(), QSurfaceFormat *surfaceFormat = 0);
     virtual ~WebOSCompositorWindow();
 
@@ -93,6 +103,14 @@ public:
     // Halium). Returns false if the platform screen is unavailable.
     Q_INVOKABLE bool setDisplayPower(bool on);
     bool displayPowerOn() const { return m_displayPowerOn; }
+
+    // Panel power with the low-power modes: "on", "off", "doze" (an always-on display: the
+    // panel's low-power mode, still showing what is rendered) or "dozeSuspend" (as doze, but
+    // the panel holds its last frame and the system may suspend under it; a new frame still
+    // gets shown). The doze modes map to QPlatformScreen's Standby and Suspend, which the
+    // hwcomposer platform takes to HWC2 DOZE and DOZE_SUSPEND. Returns a DisplayPowerResult.
+    Q_INVOKABLE int setDisplayPowerState(const QString &state);
+    QString displayPowerState() const { return m_displayPowerState; }
 
     int displayId() const { return m_displayId; }
     QString displayName() const { return m_displayName; }
@@ -181,6 +199,7 @@ protected:
 
 signals:
     void displayPowerOnChanged();
+    void displayPowerStateChanged();
     void outputGeometryChanged();
     void outputRotationChanged();
     void outputClipChanged();
@@ -261,6 +280,8 @@ private:
 
     bool m_cursorVisible;
     bool m_displayPowerOn;
+    QString m_displayPowerState;
+    void setDisplayPowerStateValue(const QString &state, bool on);
 
     QQuickItem* m_viewsRoot;
     QWaylandQuickOutput *m_output;

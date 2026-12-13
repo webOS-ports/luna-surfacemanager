@@ -63,6 +63,7 @@ WebOSCompositorWindow::WebOSCompositorWindow(QString screenName, QString geometr
     , m_outputGeometryPendingInterval(0)
     , m_cursorVisible(false)
     , m_displayPowerOn(true)
+    , m_displayPowerState(QStringLiteral("on"))
     , m_output(nullptr)
     , m_inputDevice(nullptr)
     , m_mouseGrabberItem(nullptr)
@@ -305,18 +306,38 @@ bool WebOSCompositorWindow::setCompositorMain(const QUrl& main, const QString& i
 
 bool WebOSCompositorWindow::setDisplayPower(bool on)
 {
+    return setDisplayPowerState(on ? QStringLiteral("on") : QStringLiteral("off")) == DisplayPowerApplied;
+}
+
+int WebOSCompositorWindow::setDisplayPowerState(const QString &state)
+{
+    QPlatformScreen::PowerState target;
+    if (state == QLatin1String("on"))
+        target = QPlatformScreen::PowerStateOn;
+    else if (state == QLatin1String("off"))
+        target = QPlatformScreen::PowerStateOff;
+    else if (state == QLatin1String("doze"))
+        target = QPlatformScreen::PowerStateStandby;
+    else if (state == QLatin1String("dozeSuspend"))
+        target = QPlatformScreen::PowerStateSuspend;
+    else
+        return DisplayPowerInvalidState;
+
+    const bool doze = (target == QPlatformScreen::PowerStateStandby
+                       || target == QPlatformScreen::PowerStateSuspend);
+
     QPlatformScreen *platformScreen = screen() ? screen()->handle() : nullptr;
     if (!platformScreen) {
-        qWarning() << "No platform screen for" << m_displayName << ", cannot set display power" << on;
-        return false;
+        qWarning() << "No platform screen for" << m_displayName << ", cannot set display power" << state;
+        return DisplayPowerNoScreen;
     }
 
-    if (on == m_displayPowerOn) {
-        qInfo() << "Display power already" << (on ? "on" : "off") << "for" << m_displayName;
-        return true;
+    if (state == m_displayPowerState) {
+        qInfo() << "Display power already" << state << "for" << m_displayName;
+        return DisplayPowerApplied;
     }
 
-    qInfo() << "Setting display power" << (on ? "on" : "off") << "for" << m_displayName;
+    qInfo() << "Setting display power" << state << "for" << m_displayName;
 
     // The DRM/KMS backend gets neither half of this treatment.
     //
@@ -338,28 +359,50 @@ bool WebOSCompositorWindow::setDisplayPower(bool on)
     // power goes; the panel and DSI stay powered, which costs little next to
     // the backlight. The Halium devices keep the real panel-off below: their
     // hwcomposer plugin owns panel power and handles it correctly.
+    //
+    // DRM has no generic low-power panel mode either, so there is no doze here.
     if (QGuiApplication::platformName().startsWith(QLatin1String("eglfs"))) {
+        if (doze) {
+            qInfo() << "No low-power display mode on" << m_displayName << "with the DRM backend";
+            return DisplayPowerUnsupported;
+        }
         qInfo() << "Leaving panel power to the backlight on" << m_displayName
                 << "- the DRM backend cannot take the CRTC down under a live"
                 << "scene graph";
-        m_displayPowerOn = on;
-        emit displayPowerOnChanged();
-        return true;
+        setDisplayPowerStateValue(state, target == QPlatformScreen::PowerStateOn);
+        return DisplayPowerApplied;
     }
 
-    platformScreen->setPowerState(on ? QPlatformScreen::PowerStateOn
-                                     : QPlatformScreen::PowerStateOff);
+    platformScreen->setPowerState(target);
+
+    // A platform without the low-power mode leaves the panel as it was. Only
+    // checked for the doze modes: platforms that do not track their power
+    // state always answer On, and off has always been taken as done.
+    if (doze && platformScreen->powerState() != target) {
+        qWarning() << "The platform has no" << state << "display mode for" << m_displayName;
+        return DisplayPowerUnsupported;
+    }
 
     // The hwcomposer platform drops every frame rendered while the display is
     // off, and nothing asks for one when it comes back: the panel stayed dark
     // until something on screen changed by itself - up to a minute, for the
-    // lock screen clock (BlackBerry KEY2). Render one now.
-    if (on)
+    // lock screen clock (BlackBerry KEY2). Render one now, also on the way
+    // into a doze mode, where the panel shows what is rendered.
+    if (target != QPlatformScreen::PowerStateOff)
         update();
 
-    m_displayPowerOn = on;
-    emit displayPowerOnChanged();
-    return true;
+    setDisplayPowerStateValue(state, target == QPlatformScreen::PowerStateOn);
+    return DisplayPowerApplied;
+}
+
+void WebOSCompositorWindow::setDisplayPowerStateValue(const QString &state, bool on)
+{
+    m_displayPowerState = state;
+    emit displayPowerStateChanged();
+    if (on != m_displayPowerOn) {
+        m_displayPowerOn = on;
+        emit displayPowerOnChanged();
+    }
 }
 
 void WebOSCompositorWindow::showWindow()
