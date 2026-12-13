@@ -17,6 +17,7 @@
 TEMPLATE = subdirs
 
 SUBDIRS = \
+    ut_displaypower \
     ut_inputmethodgrab \
     ut_inputpanelrectfollower \
     ut_modifierstate \

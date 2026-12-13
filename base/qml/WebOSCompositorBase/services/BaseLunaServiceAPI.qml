@@ -70,22 +70,25 @@ Service {
         return JSON.stringify(ret);
     }
 
-    // luna://com.webos.surfacemanager/setDisplayState {"state":"on"|"off", "displayId": n}
-    // Powers the panel of a compositor window on or off (QPlatformScreen::setPowerState).
+    // luna://com.webos.surfacemanager/setDisplayState
+    //     {"state": "on"|"off"|"doze"|"dozeSuspend", "displayId": n}
+    // Powers the panel of a compositor window (QPlatformScreen::setPowerState).
     // Called by com.palm.display when its display state goes off/on so the
     // panel is really blanked, not just the backlight.
+    //
+    // "doze" is the panel's low-power mode, still showing what is rendered (an
+    // always-on display); in "dozeSuspend" the panel holds its last frame and
+    // the system may suspend under it. A device without such a mode answers
+    // ERR_UNSUPPORTED_STATE and the panel stays as it was, which is how a
+    // caller learns whether the device has one.
     function setDisplayState(param) {
         var ret = {};
         var window = compositor.windows[0];
-        var on;
+        var states = ["on", "off", "doze", "dozeSuspend"];
 
         console.info("LS2 method handler is called with param: " + JSON.stringify(param));
 
-        if (param.state === "on") {
-            on = true;
-        } else if (param.state === "off") {
-            on = false;
-        } else {
+        if (states.indexOf(param.state) < 0) {
             ret.errorCode = 107;
             ret.errorText = "ERR_INVALID_STATE";
             console.warn("errorCode: " + ret.errorCode + ", errorText: " + ret.errorText);
@@ -103,14 +106,27 @@ Service {
             }
         }
 
-        if (!window.setDisplayPower(on)) {
+        switch (window.setDisplayPowerState(param.state)) {
+        case CompositorWindow.DisplayPowerApplied:
+            break;
+        case CompositorWindow.DisplayPowerUnsupported:
+            ret.errorCode = 109;
+            ret.errorText = "ERR_UNSUPPORTED_STATE";
+            console.warn("errorCode: " + ret.errorCode + ", errorText: " + ret.errorText);
+            return JSON.stringify(ret);
+        case CompositorWindow.DisplayPowerInvalidState:
+            ret.errorCode = 107;
+            ret.errorText = "ERR_INVALID_STATE";
+            console.warn("errorCode: " + ret.errorCode + ", errorText: " + ret.errorText);
+            return JSON.stringify(ret);
+        default:
             ret.errorCode = 108;
             ret.errorText = "ERR_NO_PLATFORM_SCREEN";
             console.warn("errorCode: " + ret.errorCode + ", errorText: " + ret.errorText);
             return JSON.stringify(ret);
         }
 
-        ret.state = param.state;
+        ret.state = window.displayPowerState;
         ret.displayId = window.displayId;
         return JSON.stringify(ret);
     }
