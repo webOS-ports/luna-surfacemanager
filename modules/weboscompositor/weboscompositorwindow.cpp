@@ -383,16 +383,33 @@ int WebOSCompositorWindow::setDisplayPowerState(const QString &state)
         return DisplayPowerUnsupported;
     }
 
+    if (displayPowerChangeNeedsFrame(m_displayPowerState, state))
+        update();
+
+    setDisplayPowerStateValue(state, target == QPlatformScreen::PowerStateOn);
+    return DisplayPowerApplied;
+}
+
+bool WebOSCompositorWindow::displayPowerChangeNeedsFrame(const QString &from, const QString &to)
+{
     // The hwcomposer platform drops every frame rendered while the display is
     // off, and nothing asks for one when it comes back: the panel stayed dark
     // until something on screen changed by itself - up to a minute, for the
     // lock screen clock (BlackBerry KEY2). Render one now, also on the way
     // into a doze mode, where the panel shows what is rendered.
-    if (target != QPlatformScreen::PowerStateOff)
-        update();
+    if (to == QLatin1String("off"))
+        return false;
 
-    setDisplayPowerStateValue(state, target == QPlatformScreen::PowerStateOn);
-    return DisplayPowerApplied;
+    // Except into "dozeSuspend" from a panel that was showing frames: it
+    // already holds the one wanted (the display manager waits for the
+    // shell's glance to be drawn before asking for it), and a frame in
+    // doze-suspend takes the panel back to doze for it and back again half
+    // a second later. A Pixel 3a's panel shows both steps: the glance
+    // flickered right after it came up.
+    if (to == QLatin1String("dozeSuspend") && from != QLatin1String("off"))
+        return false;
+
+    return true;
 }
 
 void WebOSCompositorWindow::setDisplayPowerStateValue(const QString &state, bool on)
