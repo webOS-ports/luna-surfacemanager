@@ -112,6 +112,10 @@ public:
     Q_INVOKABLE int setDisplayPowerState(const QString &state);
     QString displayPowerState() const { return m_displayPowerState; }
 
+    // Whether going from the display power state `from` to `to` needs a frame rendered for
+    // the panel to show what it should. See setDisplayPowerState().
+    static bool displayPowerChangeNeedsFrame(const QString &from, const QString &to);
+
     int displayId() const { return m_displayId; }
     QString displayName() const { return m_displayName; }
 

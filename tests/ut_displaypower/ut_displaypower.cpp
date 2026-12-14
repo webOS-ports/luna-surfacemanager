@@ -42,6 +42,8 @@ private Q_SLOTS:
     void testDozeWithoutTheModeIsUnsupported_data();
     void testDozeWithoutTheModeIsUnsupported();
     void testSetDisplayPowerStillWorks();
+    void testFrameOnPowerChange_data();
+    void testFrameOnPowerChange();
 
 private:
     WebOSCompositorWindow *m_window = nullptr;
@@ -145,5 +147,35 @@ void Ut_DisplayPower::testSetDisplayPowerStillWorks()
 }
 
 QTEST_MAIN(Ut_DisplayPower)
+
+// A frame is rendered when the panel comes back from off, where the
+// hwcomposer platform dropped every frame, and on the way into a mode that
+// shows what is rendered. Not into "dozeSuspend" from a panel that was
+// already showing frames: it holds the one wanted, and a frame there takes
+// it to doze and back.
+void Ut_DisplayPower::testFrameOnPowerChange_data()
+{
+    QTest::addColumn<QString>("from");
+    QTest::addColumn<QString>("to");
+    QTest::addColumn<bool>("frame");
+    QTest::newRow("off to on") << QStringLiteral("off") << QStringLiteral("on") << true;
+    QTest::newRow("off to doze") << QStringLiteral("off") << QStringLiteral("doze") << true;
+    QTest::newRow("off to dozeSuspend") << QStringLiteral("off") << QStringLiteral("dozeSuspend") << true;
+    QTest::newRow("on to doze") << QStringLiteral("on") << QStringLiteral("doze") << true;
+    QTest::newRow("on to dozeSuspend") << QStringLiteral("on") << QStringLiteral("dozeSuspend") << false;
+    QTest::newRow("doze to dozeSuspend") << QStringLiteral("doze") << QStringLiteral("dozeSuspend") << false;
+    QTest::newRow("dozeSuspend to doze") << QStringLiteral("dozeSuspend") << QStringLiteral("doze") << true;
+    QTest::newRow("dozeSuspend to on") << QStringLiteral("dozeSuspend") << QStringLiteral("on") << true;
+    QTest::newRow("on to off") << QStringLiteral("on") << QStringLiteral("off") << false;
+    QTest::newRow("dozeSuspend to off") << QStringLiteral("dozeSuspend") << QStringLiteral("off") << false;
+}
+
+void Ut_DisplayPower::testFrameOnPowerChange()
+{
+    QFETCH(QString, from);
+    QFETCH(QString, to);
+    QFETCH(bool, frame);
+    QCOMPARE(WebOSCompositorWindow::displayPowerChangeNeedsFrame(from, to), frame);
+}
 
 #include "ut_displaypower.moc"
