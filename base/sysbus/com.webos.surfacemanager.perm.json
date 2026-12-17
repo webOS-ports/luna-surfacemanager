@@ -2,6 +2,7 @@
     "com.webos.surfacemanager*": [
         "application.launcher",
         "application.operation",
+        "applicationinstall.management",
         "appmanager.management",
         "audio.operation",
         "audio.query",
