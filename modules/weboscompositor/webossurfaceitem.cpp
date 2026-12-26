@@ -505,6 +505,25 @@ void WebOSSurfaceItem::wheelEvent(QWheelEvent *event)
     QWaylandQuickItem::wheelEvent(&e);
 }
 
+/// The fingers that land in the event, each with the time it did: an id alone
+/// may come back for a later finger.
+QList<WebOSSurfaceItem::TouchPress> WebOSSurfaceItem::touchPresses(const QTouchEvent *event)
+{
+    QList<TouchPress> presses;
+#if QT_VERSION >= QT_VERSION_CHECK(6,0,0)
+    for (const QEventPoint &point : event->points()) {
+        if (point.state() == QEventPoint::Pressed)
+            presses.append(TouchPress(point.id(), point.pressTimestamp()));
+    }
+#else
+    for (const QTouchEvent::TouchPoint &point : event->touchPoints()) {
+        if (point.state() == Qt::TouchPointPressed)
+            presses.append(TouchPress(point.id(), event->timestamp()));
+    }
+#endif
+    return presses;
+}
+
 void WebOSSurfaceItem::touchEvent(QTouchEvent *event)
 {
     if (!window()) {
@@ -564,6 +583,15 @@ void WebOSSurfaceItem::touchEvent(QTouchEvent *event)
         }
 
         event->accept();
+
+        // Qt Quick hands over the same event again when a finger lands beside
+        // one that is held and another item lies under this one. The client
+        // has it already: sent again, the finger would land twice.
+        const QList<TouchPress> presses = touchPresses(event);
+        if (!presses.isEmpty() && presses == m_lastPresses)
+            return;
+        m_lastPresses = presses;
+
         // To prevent changing mouse focus when cursor is located in another display.
         QWindow *currentMouseWindow = QGuiApplicationPrivate::currentMouseWindow;
         if (!currentMouseWindow || window() == currentMouseWindow) {

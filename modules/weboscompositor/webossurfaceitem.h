@@ -757,6 +757,12 @@ private:
     QList<QPointer<QWaylandSeat>> m_touchingSeats;
     QPointer<QWaylandClient> m_touchedClient;
 
+    // The fingers that landed in the last touch event sent to the client, as
+    // id and time, to know that event when Qt Quick delivers it again.
+    using TouchPress = QPair<int, quint64>;
+    static QList<TouchPress> touchPresses(const QTouchEvent *event);
+    QList<TouchPress> m_lastPresses;
+
     WebOSSurfaceGroup* m_surfaceGroup;
 
     QVariantMap m_closePolicy;
