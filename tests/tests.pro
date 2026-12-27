@@ -21,5 +21,6 @@ SUBDIRS = \
     ut_inputmethodgrab \
     ut_inputpanelrectfollower \
     ut_modifierstate \
+    ut_systemkeyboard \
     ut_textmodelfocus \
     ut_touchcancel

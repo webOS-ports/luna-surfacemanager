@@ -92,6 +92,11 @@ public:
     void suspend();
     bool isSuspended() const { return m_suspended; }
 
+    //! For a field of the compositor's own, which no surface is behind. Whatever
+    //! has \a method now loses it. False when it is not allowed to be used.
+    bool activateWithoutSurface(WaylandInputMethod *method);
+    void deactivateWithoutSurface();
+
     //! What the client last sent for its field, kept while the input method
     //! is not listening, to hand to it again when an activation resumes. A
     //! text model lives as long as one activation of a field, so none of it is

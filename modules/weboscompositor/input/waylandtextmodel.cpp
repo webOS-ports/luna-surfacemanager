@@ -154,6 +154,27 @@ void WaylandTextModel::suspend()
     claimResume(true);
 }
 
+bool WaylandTextModel::activateWithoutSurface(WaylandInputMethod *method)
+{
+    setInputMethod(method, nullptr);
+    if (!isAllowed() || m_active)
+        return false;
+
+    // No claimResume(): the application's field that was suspended for this one
+    // is to come back when its surface has the focus again.
+    m_active = true;
+    emit activated();
+    return true;
+}
+
+void WaylandTextModel::deactivateWithoutSurface()
+{
+    if (!m_active)
+        return;
+    m_active = false;
+    emit deactivated();
+}
+
 void WaylandTextModel::watchFocus(QWaylandSurface *surface)
 {
     m_focusSurface = surface;

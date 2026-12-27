@@ -71,6 +71,7 @@ HEADERS += \
     compositorextensionfactory.h \
     unixsignalhandler.h \
     updatescheduler.h \
+    compositorclient.h \
     profiler.h \
     debugtypes.h
 
@@ -94,6 +95,7 @@ SOURCES += \
     compositorextensionfactory.cpp \
     unixsignalhandler.cpp \
     updatescheduler.cpp \
+    compositorclient.cpp \
     profiler.cpp \
     debugtypes.cpp
 
