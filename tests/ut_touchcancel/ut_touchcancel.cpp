@@ -21,6 +21,10 @@
 // reacts to a tap again. These tests put real touches through a
 // WebOSCompositorWindow, as eglfs delivers them, and read the wl_touch
 // events off the client's wire.
+//
+// Nor may it hear of a finger landing twice: Qt Quick hands an item the same
+// event again when a finger lands beside one that is held and something lies
+// under the item (meta-webos-ports issue 874).
 
 #include "webossurface.h"
 #include "webossurfaceitem.h"
@@ -47,6 +51,7 @@ constexpr uint16_t kCancel = 4;
 //! The item, its surface and the window are all this big.
 constexpr int kSize = 64;
 constexpr QPoint kOnTheItem(20, 20);
+constexpr QPoint kBesideIt(44, 44);
 
 //! A client with a surface and a wl_touch, nothing behind them.
 struct TouchClient
@@ -95,8 +100,22 @@ private Q_SLOTS:
     void testSurfaceReplacedUnderAFingerCancelsItsClient();
     void testSurfaceDestroyedUnderAFingerCancels();
     void testItemDeletedUnderAFingerCancels();
+    void testASecondFingerLandsOnce();
+    void testAFingerLandingAsAnotherLiftsIsSentOnce();
+    void testASecondFingerOnAnotherSurfaceLandsOnce();
+    void testASecondFingerCanTapAgain();
+    void testAFingerLandsAgainAfterALostRelease();
 
 private:
+    //! Something under the surface that takes the mouse, as a MouseArea does.
+    void putAMouseItemUnder()
+    {
+        auto *under = new QQuickItem(m_window->contentItem());
+        under->setAcceptedMouseButtons(Qt::LeftButton);
+        under->setSize(QSizeF(kSize, kSize));
+        under->setZ(-1);
+    }
+    QTest::QTouchEventSequence touch() { return QTest::touchEvent(m_window, m_device); }
     void press() { QTest::touchEvent(m_window, m_device).press(0, kOnTheItem, m_window); }
     void release() { QTest::touchEvent(m_window, m_device).release(0, kOnTheItem, m_window); }
 
@@ -227,6 +246,84 @@ void Ut_TouchCancel::testItemDeletedUnderAFingerCancels()
     m_item = nullptr;
 
     QCOMPARE(m_client->touchEvents().count(kCancel), 1);
+    release();
+}
+
+void Ut_TouchCancel::testASecondFingerLandsOnce()
+{
+    putAMouseItemUnder();
+    press();
+    m_client->wire.clear();
+
+    touch().stationary(0).press(1, kBesideIt, m_window);
+    QCOMPARE(m_client->touchEvents().count(kDown), 1);
+
+    touch().release(0, kOnTheItem, m_window).stationary(1);
+    touch().release(1, kBesideIt, m_window);
+    QCOMPARE(m_client->touchEvents().count(kDown), 1);
+    QCOMPARE(m_client->touchEvents().count(kUp), 2);
+}
+
+void Ut_TouchCancel::testAFingerLandingAsAnotherLiftsIsSentOnce()
+{
+    putAMouseItemUnder();
+    press();
+    m_client->wire.clear();
+
+    touch().release(0, kOnTheItem, m_window).press(1, kBesideIt, m_window);
+    QCOMPARE(m_client->touchEvents().count(kDown), 1);
+    QCOMPARE(m_client->touchEvents().count(kUp), 1);
+
+    touch().release(1, kBesideIt, m_window);
+    QCOMPARE(m_client->touchEvents().count(kUp), 2);
+}
+
+// The finger is the first on that surface, so its item gets a TouchBegin.
+void Ut_TouchCancel::testASecondFingerOnAnotherSurfaceLandsOnce()
+{
+    putAMouseItemUnder();
+    TouchClient other(m_compositor);
+    WebOSSurfaceItem otherItem(nullptr, other.surface);
+    otherItem.setGrabKeyboardFocusOnClick(false);
+    otherItem.setAcceptHoverEvents(false);
+    otherItem.setPosition(QPointF(kSize / 2, kSize / 2));
+    otherItem.setSize(QSizeF(kSize / 2, kSize / 2));
+    otherItem.setParentItem(m_window->contentItem());
+    press();
+    other.wire.clear();
+
+    touch().stationary(0).press(1, kBesideIt, m_window);
+    QCOMPARE(other.touchEvents().count(kDown), 1);
+
+    touch().release(0, kOnTheItem, m_window).release(1, kBesideIt, m_window);
+    QCOMPARE(other.touchEvents().count(kUp), 1);
+    QCOMPARE(m_client->touchEvents().count(kDown), 1);
+    QCOMPARE(m_client->touchEvents().count(kUp), 1);
+}
+
+// A quick second tap is not mistaken for the first one sent again.
+void Ut_TouchCancel::testASecondFingerCanTapAgain()
+{
+    putAMouseItemUnder();
+    press();
+    m_client->wire.clear();
+
+    for (int i = 0; i < 3; ++i) {
+        touch().stationary(0).press(1, kBesideIt, m_window);
+        touch().stationary(0).release(1, kBesideIt, m_window);
+    }
+    QCOMPARE(m_client->touchEvents().count(kDown), 3);
+    QCOMPARE(m_client->touchEvents().count(kUp), 3);
+    release();
+}
+
+// The same id, but a later press: not the first one sent again.
+void Ut_TouchCancel::testAFingerLandsAgainAfterALostRelease()
+{
+    press();
+    QTest::qWait(20);
+    press();
+    QCOMPARE(m_client->touchEvents().count(kDown), 2);
     release();
 }
 
