@@ -59,6 +59,8 @@
 
 #include "webossurfacegroupcompositor.h"
 #include "webosscreenshot.h"
+#include "compositorclient.h"
+#include "applicationclipboard.h"
 
 // Needed extra for type registration
 #include "weboskeyfilter.h"
@@ -1588,6 +1590,19 @@ void WebOSCoreCompositor::retainedSelectionReceived(QMimeData *mimeData)
         m_clipboardHasText = hasText;
         emit clipboardHasTextChanged();
     }
+}
+
+void WebOSCoreCompositor::copyToClipboard(const QString &text)
+{
+    if (!m_applicationClipboard) {
+        int fd = -1;
+        if (!createInProcessClient(this, &fd)) {
+            qWarning() << "No client to copy with";
+            return;
+        }
+        m_applicationClipboard = new ApplicationClipboard(fd, this);
+    }
+    m_applicationClipboard->copy(text.toUtf8());
 }
 
 void WebOSCoreCompositor::updateCursorFocus()
