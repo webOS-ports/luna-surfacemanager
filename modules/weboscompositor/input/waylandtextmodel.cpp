@@ -427,10 +427,14 @@ void WaylandTextModel::textModelShowInputPanel(struct wl_client *client, struct 
 void WaylandTextModel::textModelHideInputPanel(struct wl_client *client, struct wl_resource *resource)
 {
     WaylandTextModel* that = static_cast<WaylandTextModel*>(resource->data);
-    that->m_fieldState.panelRequested = false;
-    if (that->isActive()) {
-        emit that->hideInputPanel();
-    }
+    that->hidePanel();
+}
+
+void WaylandTextModel::hidePanel()
+{
+    m_fieldState.panelRequested = false;
+    if (isActive())
+        emit hideInputPanel();
 }
 
 void WaylandTextModel::textModelSetInputPanelRect(struct wl_client *client, struct wl_resource *resource, int32_t x, int32_t y, uint32_t width, uint32_t height)

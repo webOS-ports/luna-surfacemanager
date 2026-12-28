@@ -105,6 +105,14 @@ public:
      */
     Q_INVOKABLE QVariant cursorRectangleIn(QQuickItem *item = nullptr) const;
 
+    /*!
+     * Takes the panel away and leaves the field its input method, as when the
+     * client itself asks for the panel to be hidden. It comes back when the
+     * client asks for it, which a tap on the field does. deactivate() ends the
+     * field's input instead.
+     */
+    Q_INVOKABLE void hidePanel();
+
     QWaylandSeat *inputDevice();
 
 public slots:
