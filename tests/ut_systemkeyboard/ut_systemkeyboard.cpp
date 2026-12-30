@@ -47,13 +47,16 @@ constexpr uint16_t kSurroundingText = 0;
 constexpr uint16_t kContentType = 2;
 
 constexpr uint32_t kBackspace = 0xff08;
+constexpr uint32_t kLeft = 0xff51;
 
 //! An input method that is always running: the real one starts it with initctl.
 class RunningInputMethod : public WaylandInputMethodManager
 {
 public:
     using WaylandInputMethodManager::WaylandInputMethodManager;
-    bool requestInputMethod() override { return true; }
+    //! Until a test has it not started yet
+    bool running = true;
+    bool requestInputMethod() override { return running; }
 };
 
 //! The input method's current context, as its client holds it.
@@ -106,6 +109,8 @@ private Q_SLOTS:
     void testTheFieldGoesAway();
     void testNotAllowed();
     void testTwice();
+    void testTheInputMethodIsNotRunningYet();
+    void testModifiers();
 
 private:
     QString text() const { return m_field->property("text").toString(); }
@@ -224,6 +229,11 @@ void Ut_SystemKeyboard::testKeys()
     press(kBackspace);
     press(kBackspace);
     QCOMPARE(text(), QStringLiteral("ab"));
+    // By their older names too: EuroSign, Cyrillic_a, KP_7
+    press(0x20ac);
+    press(0x6c1);
+    press(0xffb7);
+    QCOMPARE(text(), QStringLiteral("ab\u20ac\u04307"));
 }
 
 void Ut_SystemKeyboard::testDeletingAroundTheCursor()
@@ -278,6 +288,62 @@ void Ut_SystemKeyboard::testNotAllowed()
     m_keyboard->setActive(true);
     QVERIFY(!m_keyboard->active());
     QVERIFY(!m_method->active());
+
+    // Still wanted when it is allowed again: nobody sets it a second time
+    QSignalSpy changed(m_keyboard, &SystemKeyboard::activeChanged);
+    m_method->setAllowed(true);
+    QVERIFY(m_keyboard->active());
+    QVERIFY(m_method->active());
+    QCOMPARE(changed.count(), 1);
+
+    // Not when it has been given up meanwhile
+    m_keyboard->setActive(false);
+    m_method->setAllowed(false);
+    m_method->setAllowed(true);
+    QVERIFY(!m_keyboard->active());
+}
+
+// The first field after boot: the input method is started for it, and is told
+// of the field when it is there
+void Ut_SystemKeyboard::testTheInputMethodIsNotRunningYet()
+{
+    auto *manager = static_cast<RunningInputMethod *>(m_method->inputMethodManager());
+    manager->running = false;
+    m_keyboard->setProperty("contentPurpose", 5);
+    m_keyboard->setActive(true);
+    QVERIFY(m_keyboard->active());
+    QCOMPARE(imeEvents(), QList<uint16_t>{});
+
+    manager->running = true;
+    manager->onInputMethodAvaliable(true);
+    QTRY_COMPARE(imeEvents(), (QList<uint16_t>{kActivate, kShowPanel}));
+    const QList<uint16_t> events = m_ime->serverObjectEvents();
+    QVERIFY(events.contains(kSurroundingText));
+    QVERIFY(events.contains(kContentType));
+    manager->onInputMethodAvaliable(false);
+
+    WaylandInputMethodContext::commitString(m_ime->client(), context(), 0, "c");
+    QCOMPARE(text(), QStringLiteral("abc"));
+}
+
+void Ut_SystemKeyboard::testModifiers()
+{
+    m_keyboard->setActive(true);
+    // As Maliit names them
+    const char names[] = "Shift\0Control\0Mod1\0Mod4\0Mod2";
+    wl_array map;
+    wl_array_init(&map);
+    memcpy(wl_array_add(&map, sizeof(names)), names, sizeof(names));
+    WaylandInputMethodContext::modifiersMap(m_ime->client(), context(), &map);
+    wl_array_release(&map);
+
+    WaylandInputMethodContext::keySym(m_ime->client(), context(), 0, 0, kLeft, 1, 1);
+    WaylandInputMethodContext::keySym(m_ime->client(), context(), 0, 0, kLeft, 0, 1);
+    QCOMPARE(m_field->property("selectedText").toString(), QStringLiteral("b"));
+    // NumLock is nothing to a text field
+    WaylandInputMethodContext::keySym(m_ime->client(), context(), 0, 0, kLeft, 1, 16);
+    QCOMPARE(m_field->property("selectedText").toString(), QString());
+    QCOMPARE(m_field->property("cursorPosition").toInt(), 1);
 }
 
 void Ut_SystemKeyboard::testTwice()

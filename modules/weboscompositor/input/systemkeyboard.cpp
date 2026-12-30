@@ -26,6 +26,7 @@
 #include <QTextCharFormat>
 
 #include <unistd.h>
+#include <xkbcommon/xkbcommon.h>
 
 namespace
 {
@@ -40,8 +41,8 @@ public:
     void preEditCursor(wl_resource *, uint32_t, int32_t index) override { if (k) k->setPreeditCursor(index); }
     void deleteSurroundingText(wl_resource *, uint32_t, int32_t index, uint32_t length) override { if (k) k->remove(index, int(length)); }
     void cursorPosition(wl_resource *, uint32_t, int32_t, int32_t) override {}
-    void modifiersMap(wl_resource *, struct wl_array *) override {}
-    void keySym(wl_resource *, uint32_t, uint32_t, uint32_t sym, uint32_t state, uint32_t) override { if (k) k->key(sym, state != 0); }
+    void modifiersMap(wl_resource *, struct wl_array *map) override { if (k && map) k->setModifiersMap(QByteArray(static_cast<const char *>(map->data), qsizetype(map->size))); }
+    void keySym(wl_resource *, uint32_t, uint32_t, uint32_t sym, uint32_t state, uint32_t modifiers) override { if (k) k->key(sym, state != 0, modifiers); }
     void sendEntered(wl_resource *, wl_resource *) override {}
     void sendLeft(wl_resource *) override { if (k) k->left(); }
     void sendInputPanelState(wl_resource *, uint32_t) override {}
@@ -84,22 +85,34 @@ void SystemKeyboard::setInputMethod(WaylandInputMethod *method)
 {
     if (m_inputMethod == method)
         return;
+    const bool wanted = m_wanted;
     setActive(false);
+    if (m_inputMethod)
+        disconnect(m_inputMethod, &WaylandInputMethod::allowedChanged, this, &SystemKeyboard::retry);
     m_inputMethod = method;
+    if (m_inputMethod)
+        connect(m_inputMethod, &WaylandInputMethod::allowedChanged, this, &SystemKeyboard::retry);
     emit changed();
+    // Still wanted: with the new one, then
+    m_wanted = wanted;
+    retry();
 }
 
 void SystemKeyboard::setField(QQuickItem *field)
 {
     if (m_field == field)
         return;
+    const bool wanted = m_wanted;
     setActive(false);
     m_field = field;
     emit changed();
+    m_wanted = wanted;
+    retry();
 }
 
 void SystemKeyboard::setActive(bool active)
 {
+    m_wanted = active;
     if (active == m_active)
         return;
     if (!active)
@@ -107,6 +120,13 @@ void SystemKeyboard::setActive(bool active)
     else if (!start())
         return;
     emit activeChanged();
+}
+
+//! What could not be had when it was asked for, now that it may be
+void SystemKeyboard::retry()
+{
+    if (m_wanted && !m_active && m_field && m_inputMethod && m_inputMethod->allowed() && start())
+        emit activeChanged();
 }
 
 bool SystemKeyboard::start()
@@ -130,10 +150,11 @@ bool SystemKeyboard::start()
     if (!m_model->activateWithoutSurface(m_inputMethod))
         return false;
     m_active = true;
-    emit m_model->contentTypeChanged(m_contentHint, m_contentPurpose);
-    emit m_model->enterKeyTypeChanged(m_enterKeyType);
+    // Through the text model, which keeps it: the input method may not be
+    // running yet, and is told when it is.
+    m_model->describeField(m_contentHint, m_contentPurpose, m_enterKeyType);
     update();
-    emit m_model->showInputPanel();
+    m_model->requestPanel(true);
     return true;
 }
 
@@ -145,7 +166,7 @@ void SystemKeyboard::stop()
         commit(QString(m_preedit)); // the word being typed stays, as it is
     m_active = false;
     if (m_model) {
-        emit m_model->hideInputPanel();
+        m_model->requestPanel(false);
         m_model->deactivateWithoutSurface();
     }
 }
@@ -155,6 +176,8 @@ void SystemKeyboard::left()
     if (!m_active)
         return;
     m_active = false;
+    // Not to be taken back from the field that has it now
+    m_wanted = false;
     emit activeChanged();
     emit lost();
 }
@@ -167,7 +190,7 @@ void SystemKeyboard::update()
     const int cursor = m_field->inputMethodQuery(Qt::ImCursorPosition).toInt();
     const int anchor = m_field->inputMethodQuery(Qt::ImAnchorPosition).toInt();
     // In characters: the protocol says bytes, but maliit counts them in the text
-    emit m_model->surroundingTextChanged(text, uint32_t(cursor), uint32_t(anchor));
+    m_model->setSurroundingText(text, uint32_t(cursor), uint32_t(anchor));
 }
 
 void SystemKeyboard::commit(const QString &text)
@@ -201,9 +224,37 @@ void SystemKeyboard::remove(int start, int length)
     QInputMethodEvent event;
     event.setCommitString(QString(), start, length);
     QCoreApplication::sendEvent(m_field, &event);
+    update();
 }
 
-void SystemKeyboard::key(uint32_t sym, bool pressed)
+void SystemKeyboard::setModifiersMap(const QByteArray &names)
+{
+    m_modifiers.clear();
+    for (const QByteArray &name : names.split('\0')) {
+        if (name == "Shift")
+            m_modifiers.append(Qt::ShiftModifier);
+        else if (name == "Control")
+            m_modifiers.append(Qt::ControlModifier);
+        else if (name == "Mod1")
+            m_modifiers.append(Qt::AltModifier);
+        else if (name == "Mod4")
+            m_modifiers.append(Qt::MetaModifier);
+        else
+            m_modifiers.append(Qt::NoModifier);
+    }
+}
+
+Qt::KeyboardModifiers SystemKeyboard::qtModifiers(uint32_t mask) const
+{
+    Qt::KeyboardModifiers modifiers;
+    for (qsizetype bit = 0; bit < m_modifiers.size() && bit < 32; ++bit) {
+        if (mask & (1u << bit))
+            modifiers |= m_modifiers.at(bit);
+    }
+    return modifiers;
+}
+
+void SystemKeyboard::key(uint32_t sym, bool pressed, uint32_t modifiers)
 {
     if (!m_active || !m_field)
         return;
@@ -211,16 +262,16 @@ void SystemKeyboard::key(uint32_t sym, bool pressed)
     const int known = qtKey(sym);
     int code = known;
     if (!known) {
-        // Latin-1 as it is, and the rest of Unicode above a million
-        const char32_t c = sym >= 0x01000000 ? sym - 0x01000000 : sym < 0x100 ? sym : 0;
+        // Any key that types a character, by whichever of its names
+        const char32_t c = xkb_keysym_to_utf32(sym);
         if (!c)
             return;
         text = QString::fromUcs4(&c, 1);
-        code = text.at(0).toUpper().unicode();
+        code = text.size() == 1 ? text.at(0).toUpper().unicode() : int(Qt::Key_unknown);
     } else if (known == Qt::Key_Backspace) {
         text = QStringLiteral("\b");
     }
-    QKeyEvent event(pressed ? QEvent::KeyPress : QEvent::KeyRelease, code, Qt::NoModifier, text);
+    QKeyEvent event(pressed ? QEvent::KeyPress : QEvent::KeyRelease, code, qtModifiers(modifiers), text);
     QCoreApplication::sendEvent(m_field, &event);
     if (pressed)
         update();

@@ -133,7 +133,10 @@ void WaylandTextModel::claimResume(bool suspended)
 {
     QList<QPointer<WaylandTextModel>> &s_suspendedModels = suspendedModels();
     for (const QPointer<WaylandTextModel> &other : std::as_const(s_suspendedModels)) {
-        if (other && other != this && other->m_inputMethod == m_inputMethod)
+        // A field held for want of an input method has none to compare, and
+        // will have this one
+        if (other && other != this
+                && (!m_inputMethod || !other->m_inputMethod || other->m_inputMethod == m_inputMethod))
             other->m_suspended = false;
     }
     s_suspendedModels.removeIf([](const QPointer<WaylandTextModel> &model) {
@@ -143,6 +146,17 @@ void WaylandTextModel::claimResume(bool suspended)
     m_suspended = suspended;
     if (suspended && !s_suspendedModels.contains(this))
         s_suspendedModels.append(this);
+}
+
+void WaylandTextModel::inputMethodArrived()
+{
+    // Queued, and from a copy: resuming changes the list
+    const QList<QPointer<WaylandTextModel>> waiting = suspendedModels();
+    qInfo() << "an input method has come," << waiting.size() << "fields waiting";
+    for (const QPointer<WaylandTextModel> &model : waiting) {
+        if (model)
+            QMetaObject::invokeMethod(model.data(), [m = model.data()] { m->resumeIfFocused(); }, Qt::QueuedConnection);
+    }
 }
 
 void WaylandTextModel::suspend()
@@ -173,6 +187,37 @@ void WaylandTextModel::deactivateWithoutSurface()
         return;
     m_active = false;
     emit deactivated();
+}
+
+void WaylandTextModel::describeField(uint32_t hint, uint32_t purpose, uint32_t enterKeyType)
+{
+    m_fieldState.hasContentType = true;
+    m_fieldState.hint = hint;
+    m_fieldState.purpose = purpose;
+    m_fieldState.hasEnterKeyType = true;
+    m_fieldState.enterKeyType = enterKeyType;
+    emit contentTypeChanged(hint, purpose);
+    emit enterKeyTypeChanged(enterKeyType);
+}
+
+void WaylandTextModel::setSurroundingText(const QString &text, uint32_t cursor, uint32_t anchor)
+{
+    m_fieldState.hasSurroundingText = true;
+    m_fieldState.surroundingText = text;
+    m_fieldState.cursor = cursor;
+    m_fieldState.anchor = anchor;
+    emit surroundingTextChanged(text, cursor, anchor);
+}
+
+void WaylandTextModel::requestPanel(bool shown)
+{
+    m_fieldState.panelRequested = shown;
+    if (!isActive())
+        return;
+    if (shown)
+        emit showInputPanel();
+    else
+        emit hideInputPanel();
 }
 
 void WaylandTextModel::watchFocus(QWaylandSurface *surface)
@@ -219,6 +264,8 @@ void WaylandTextModel::resumeIfFocused()
     if (!method)
         return;
     setInputMethod(method, item);
+    // Its seat too, which a field held for want of an input method has not
+    watchFocus(m_focusSurface);
 
     if (!method->allowed() || !surfaceHasFocus())
         return;
@@ -294,7 +341,25 @@ void WaylandTextModel::textModelActivate(struct wl_client *client, struct wl_res
 
     WaylandInputMethod *method = that->factory()->findInputMethod(wsi->displayId());
     if (!method) {
-        qWarning() << "No input method found for display" << wsi->displayId();
+        /*
+         * Not dropped: kept until there is one. The input method is a client
+         * that comes after boot and goes with every restart of the keyboard,
+         * and an application does not ask a second time: the first field of
+         * First Use showed a caret and took no keyboard until it was tapped
+         * once more.
+         *
+         * Held as an activation for a surface without the keyboard is, below,
+         * but the client is not told that the field is off: a Qt application
+         * answers that by ending the field and destroying this, and there
+         * would be nothing left to bring back (First Use on a Pixel 6a).
+         */
+        qWarning() << "No input method found for display" << wsi->displayId()
+                   << "- held until there is one";
+        that->m_active = false;
+        that->m_surface = surface;
+        that->m_surfaceItem = wsi;
+        that->watchFocus(surfaceRequested);
+        that->claimResume(true);
         return;
     }
 

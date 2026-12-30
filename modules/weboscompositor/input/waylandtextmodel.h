@@ -91,11 +91,21 @@ public:
      */
     void suspend();
     bool isSuspended() const { return m_suspended; }
+    //! An input method has come: the fields that were activated while there
+    //! was none get it, where their surface has the focus.
+    static void inputMethodArrived();
 
     //! For a field of the compositor's own, which no surface is behind. Whatever
     //! has \a method now loses it. False when it is not allowed to be used.
     bool activateWithoutSurface(WaylandInputMethod *method);
     void deactivateWithoutSurface();
+    //! What a client says of its field, for one the compositor has itself: as
+    //! set_content_type with set_enter_key_type, set_surrounding_text, and
+    //! show_input_panel or hide_input_panel. Kept as a client's is, for an
+    //! activation that is carried out later.
+    void describeField(uint32_t hint, uint32_t purpose, uint32_t enterKeyType);
+    void setSurroundingText(const QString &text, uint32_t cursor, uint32_t anchor);
+    void requestPanel(bool shown);
 
     //! What the client last sent for its field, kept while the input method
     //! is not listening, to hand to it again when an activation resumes. A

@@ -31,11 +31,12 @@ INCLUDEPATH += \
 CONFIG += link_pkgconfig
 PKGCONFIG += wayland-webos-server
 
-LIBS += -lwayland-server
+LIBS += -lwayland-server -lxkbcommon
 
 SOURCES += \
     ut_systemkeyboard.cpp \
     ../../modules/weboscompositor/compositorclient.cpp \
+    ../../modules/weboscompositor/webossurface.cpp \
     ../../modules/weboscompositor/input/systemkeyboard.cpp \
     ../../modules/weboscompositor/input/waylandtextmodel.cpp \
     ../../modules/weboscompositor/input/waylandinputmethodcontext.cpp \
@@ -45,6 +46,7 @@ SOURCES += \
 HEADERS += \
     ../fakewlclient.h \
     ../../modules/weboscompositor/compositorclient.h \
+    ../../modules/weboscompositor/webossurface.h \
     ../../modules/weboscompositor/input/systemkeyboard.h \
     ../../modules/weboscompositor/input/waylandtextmodel.h \
     ../../modules/weboscompositor/input/waylandinputmethodcontext.h \

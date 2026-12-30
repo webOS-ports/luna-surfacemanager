@@ -47,7 +47,9 @@ class WEBOS_COMPOSITOR_EXPORT SystemKeyboard : public QObject
     Q_PROPERTY(uint contentHint MEMBER m_contentHint NOTIFY changed)
     Q_PROPERTY(uint contentPurpose MEMBER m_contentPurpose NOTIFY changed)
     Q_PROPERTY(uint enterKeyType MEMBER m_enterKeyType NOTIFY changed)
-    //! Whether it is being typed in
+    //! Whether it is being typed in. Set while the input method may not be
+    //! used, it becomes true when it may. False again, with lost(), when the
+    //! input method went to another field: set it once more to have it back.
     Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged)
 
 public:
@@ -67,7 +69,10 @@ public:
     void preedit(const QString &text);
     void setPreeditCursor(int bytes) { m_preeditCursor = bytes; }
     void remove(int start, int length);
-    void key(uint32_t sym, bool pressed);
+    void key(uint32_t sym, bool pressed, uint32_t modifiers);
+    //! The names of the bits in a key's modifiers, each ended by a NUL, as
+    //! input_method_context.modifiers_map has them
+    void setModifiersMap(const QByteArray &names);
     void left();
 
     //! Tells the input method what is in the field and where the cursor is
@@ -82,6 +87,8 @@ signals:
 private:
     bool start();
     void stop();
+    void retry();
+    Qt::KeyboardModifiers qtModifiers(uint32_t mask) const;
 
     QPointer<WaylandInputMethod> m_inputMethod;
     QPointer<QQuickItem> m_field;
@@ -94,7 +101,9 @@ private:
     uint m_enterKeyType = 0;
     int m_preeditCursor = 0;
     QString m_preedit;
+    QList<Qt::KeyboardModifier> m_modifiers; // by bit of a key's modifiers
     bool m_active = false;
+    bool m_wanted = false; // asked for, whether or not it could be had yet
 };
 
 #endif // SYSTEMKEYBOARD_H

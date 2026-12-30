@@ -60,6 +60,8 @@ constexpr int kSize = 64;
 
 QWaylandSeat *s_seat = nullptr;
 WaylandInputMethod *s_method = nullptr;
+//! The input method's client has not come yet, or has gone
+bool s_noMethod = false;
 //! The shell's keepInputActive: Qt focus moves, the seat's keyboard stays.
 bool s_keepKeyboard = false;
 
@@ -68,7 +70,9 @@ class RunningInputMethod : public WaylandInputMethodManager
 {
 public:
     using WaylandInputMethodManager::WaylandInputMethodManager;
-    bool requestInputMethod() override { return true; }
+    //! Until a test has it not started yet
+    bool running = true;
+    bool requestInputMethod() override { return running; }
 };
 
 //! A surface item that moves the seat's keyboard with its Qt focus, as the real
@@ -169,7 +173,7 @@ WaylandTextModelFactory::~WaylandTextModelFactory() = default;
 WaylandInputMethod *WaylandTextModelFactory::findInputMethod(int displayId)
 {
     Q_UNUSED(displayId);
-    return s_method;
+    return s_noMethod ? nullptr : s_method;
 }
 
 // The real one asks the WebOSCoreCompositor for its manager.
@@ -197,6 +201,8 @@ private Q_SLOTS:
     void testFieldTheClientEndedStaysEnded();
     void testOnlyTheLastSuspendedFieldComesBack();
     void testFieldReplacedByAnotherStaysOff();
+    void testFieldActivatedBeforeTheInputMethodRuns();
+    void testFieldActivatedBeforeThereIsAnInputMethod();
 
 private:
     void focus(App *app);
@@ -264,6 +270,7 @@ void Ut_TextModelFocus::init()
 
 void Ut_TextModelFocus::cleanup()
 {
+    s_noMethod = false;
     s_keepKeyboard = false;
     s_seat->setKeyboardFocus(nullptr);
     // The clients first: their fields go with them.
@@ -447,6 +454,73 @@ void Ut_TextModelFocus::testFieldReplacedByAnotherStaysOff()
     QTest::qWait(50);
     QCOMPARE(m_a->fieldEvents(first).count(kEnter), 0);
     QCOMPARE(imeEvents().count(kActivate), 1);
+}
+
+// The first field after boot, First Use's: the input method is started for it.
+// What the application says of the field meanwhile it says once.
+void Ut_TextModelFocus::testFieldActivatedBeforeTheInputMethodRuns()
+{
+    auto *manager = static_cast<RunningInputMethod *>(m_method->inputMethodManager());
+    manager->running = false;
+
+    focus(m_a);
+    const uint32_t field = m_a->newField(m_factory);
+    m_a->activate(field);
+    WaylandTextModel::textModelSetContentType(m_a->wire.client(), m_a->field(field), 0, 5);
+    WaylandTextModel::textModelSetSurroundingText(m_a->wire.client(), m_a->field(field), "ab", 2, 2);
+    WaylandTextModel::textModelShowInputPanel(m_a->wire.client(), m_a->field(field));
+    QCOMPARE(imeEvents(), QList<uint16_t>{});
+
+    manager->running = true;
+    manager->onInputMethodAvaliable(true);
+    QTRY_COMPARE(imeEvents().count(kActivate), 1);
+    manager->onInputMethodAvaliable(false);
+    QCOMPARE(imeEvents().count(kShowPanel), 1);
+    const QList<uint16_t> context = m_ime->serverObjectEvents();
+    QVERIFY(context.contains(kContentType));
+    QVERIFY(context.contains(kSurroundingText));
+    QCOMPARE(m_a->fieldEvents(field).count(kEnter), 1);
+}
+
+// Earlier still: the input method's client is not even there. Seen on a Pixel
+// 6a with First Use's first field and maliit-server stopped: the keyboard only
+// came with a second tap.
+void Ut_TextModelFocus::testFieldActivatedBeforeThereIsAnInputMethod()
+{
+    s_noMethod = true;
+    focus(m_a);
+    const uint32_t field = m_a->newField(m_factory);
+    m_a->activate(field);
+    WaylandTextModel::textModelSetContentType(m_a->wire.client(), m_a->field(field), 0, 5);
+    WaylandTextModel::textModelShowInputPanel(m_a->wire.client(), m_a->field(field));
+    QTest::qWait(50);
+    QCOMPARE(imeEvents(), QList<uint16_t>{});
+    QCOMPARE(m_a->fieldEvents(field).count(kEnter), 0);
+    // Not told that it is off either: a Qt application then ends the field
+    QCOMPARE(m_a->fieldEvents(field).count(kLeave), 0);
+
+    s_noMethod = false;
+    WaylandTextModel::inputMethodArrived();
+    QTRY_COMPARE(imeEvents().count(kActivate), 1);
+    QCOMPARE(imeEvents().count(kShowPanel), 1);
+    QVERIFY(m_ime->serverObjectEvents().contains(kContentType));
+    QCOMPARE(m_a->fieldEvents(field).count(kEnter), 1);
+
+    // And not while its surface is in the background
+    focus(m_b);
+    s_noMethod = true;
+    focus(m_a);
+    const uint32_t second = m_a->newField(m_factory);
+    m_a->activate(second);
+    focus(m_b);
+    m_ime->clear();
+    s_noMethod = false;
+    WaylandTextModel::inputMethodArrived();
+    QTest::qWait(50);
+    QCOMPARE(imeEvents().count(kActivate), 0);
+    focus(m_a);
+    QTRY_COMPARE(imeEvents().count(kActivate), 1);
+    QCOMPARE(m_a->fieldEvents(second).count(kEnter), 1);
 }
 
 QTEST_MAIN(Ut_TextModelFocus)
