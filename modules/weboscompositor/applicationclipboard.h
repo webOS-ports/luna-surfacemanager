@@ -18,6 +18,7 @@
 #define APPLICATIONCLIPBOARD_H
 
 #include <QByteArray>
+#include <QList>
 #include <QSocketNotifier>
 
 struct wl_display;
@@ -46,15 +47,34 @@ public:
 
     void copy(const QByteArray &utf8);
 
+    //! Whether the connection has gone, and with it any use of this: the
+    //! compositor ended it, or never took it. Make another.
+    bool lost() const { return !m_display || m_lost; }
+
     // Of the Wayland listeners
     void global(wl_registry *registry, uint32_t name, const char *interface);
-    void send(int fd) const;
+    //! Writes the text to \a fd and closes it. What a pipe does not take at
+    //! once follows as it is read.
+    void send(int fd);
     void cancelled(wl_data_source *source);
 
 private:
+    //! Text on its way to somebody who pastes it
+    struct Sending {
+        int fd = -1;
+        QByteArray text;
+        qsizetype written = 0;
+        QSocketNotifier *notifier = nullptr;
+    };
+
     void read();
     void offer();
     void flush();
+    //! Asked before anything of libwayland's that reads or writes: see there
+    bool connected();
+    //! Whether there is more to write later
+    bool writeOn(Sending &sending);
+    void finish(int fd);
 
     wl_display *m_display = nullptr;
     wl_registry *m_registry = nullptr;
@@ -64,7 +84,9 @@ private:
     wl_data_source *m_source = nullptr;
     QSocketNotifier *m_notifier = nullptr;
     QByteArray m_text;
+    QList<Sending> m_sending;
     bool m_waiting = false; // to be offered, once the globals are known
+    bool m_lost = false;
 };
 
 #endif // APPLICATIONCLIPBOARD_H

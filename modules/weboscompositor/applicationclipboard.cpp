@@ -23,6 +23,7 @@
 #include <cstring>
 #include <ctime>
 #include <fcntl.h>
+#include <poll.h>
 #include <pthread.h>
 #include <unistd.h>
 #include <wayland-client.h>
@@ -62,19 +63,63 @@ ApplicationClipboard::ApplicationClipboard(int fd, QObject *parent) : QObject(pa
 
 ApplicationClipboard::~ApplicationClipboard()
 {
+    for (const Sending &sending : std::as_const(m_sending)) {
+        delete sending.notifier;
+        ::close(sending.fd);
+    }
     delete m_notifier;
+    // Only freed here, nothing is sent: disconnecting leaves them behind
+    if (m_source)
+        wl_proxy_destroy(reinterpret_cast<wl_proxy *>(m_source));
+    if (m_device)
+        wl_proxy_destroy(reinterpret_cast<wl_proxy *>(m_device));
+    if (m_manager)
+        wl_proxy_destroy(reinterpret_cast<wl_proxy *>(m_manager));
+    if (m_seat)
+        wl_proxy_destroy(reinterpret_cast<wl_proxy *>(m_seat));
+    if (m_registry)
+        wl_proxy_destroy(reinterpret_cast<wl_proxy *>(m_registry));
     if (m_display)
         wl_display_disconnect(m_display);
 }
 
+/*
+ * LuneOS's libwayland-client leaves the process with _exit() when its
+ * connection breaks (meta-luneos, wayland: "client: Exit on a fatal connection
+ * error"), which is meant for an application and here would be the compositor
+ * itself. So it is never let find that out: the socket is asked first, and
+ * once the other end has gone nothing of libwayland's reads or writes again.
+ * The other end is this thread's too, so it cannot go in between.
+ */
+bool ApplicationClipboard::connected()
+{
+    if (lost())
+        return false;
+    pollfd ends = { wl_display_get_fd(m_display), POLLIN | POLLRDHUP, 0 };
+    if (poll(&ends, 1, 0) > 0 && (ends.revents & (POLLHUP | POLLRDHUP | POLLERR | POLLNVAL))) {
+        qWarning("ApplicationClipboard: lost the compositor");
+        m_lost = true;
+        if (m_notifier)
+            m_notifier->setEnabled(false);
+        return false;
+    }
+    return true;
+}
+
 void ApplicationClipboard::flush()
 {
-    if (wl_display_flush(m_display) < 0 && errno != EAGAIN)
-        qWarning("ApplicationClipboard: %s", strerror(errno));
+    if (!connected())
+        return;
+    if (wl_display_flush(m_display) < 0 && errno != EAGAIN) {
+        qWarning("ApplicationClipboard: lost the compositor: %s", strerror(errno));
+        m_lost = true;
+    }
 }
 
 void ApplicationClipboard::read()
 {
+    if (!connected())
+        return;
     // Not wl_display_dispatch(), which would wait when there is nothing
     while (wl_display_prepare_read(m_display) != 0)
         wl_display_dispatch_pending(m_display);
@@ -82,6 +127,7 @@ void ApplicationClipboard::read()
     {
         qWarning("ApplicationClipboard: lost the compositor: %s", strerror(errno));
         m_notifier->setEnabled(false);
+        m_lost = true;
         return;
     }
     flush();
@@ -104,7 +150,7 @@ void ApplicationClipboard::global(wl_registry *registry, uint32_t name, const ch
 
 void ApplicationClipboard::copy(const QByteArray &utf8)
 {
-    if (!m_display || utf8.isEmpty())
+    if (utf8.isEmpty() || !connected())
         return;
     m_text    = utf8;
     m_waiting = !m_device;
@@ -124,26 +170,87 @@ void ApplicationClipboard::offer()
     wl_data_device_set_selection(m_device, m_source, 0);
 }
 
-void ApplicationClipboard::send(int fd) const
+namespace
 {
-    // It may be this thread that reads it: a pipe takes 64 KB, and more than
-    // that is not to be waited for
-    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
-    // An application may have closed its end by now, which is not to end the shell
+// An application may have closed its end by now, which is not to end the shell
+ssize_t writeWithoutSigpipe(int fd, const char *data, size_t size)
+{
     sigset_t pipe, before, pending;
     sigemptyset(&pipe);
     sigaddset(&pipe, SIGPIPE);
     sigpending(&pending);
     pthread_sigmask(SIG_BLOCK, &pipe, &before);
-    const ssize_t written = write(fd, m_text.constData(), size_t(m_text.size()));
-    if (written < 0 && errno == EPIPE && !sigismember(&pending, SIGPIPE)) {
+    const ssize_t written = write(fd, data, size);
+    const int error = errno;
+    if (written < 0 && error == EPIPE && !sigismember(&pending, SIGPIPE)) {
         const timespec now = {};
         sigtimedwait(&pipe, nullptr, &now);
     }
     pthread_sigmask(SIG_SETMASK, &before, nullptr);
-    if (written < m_text.size())
-        qWarning("ApplicationClipboard: not all of the text was taken");
-    close(fd);
+    errno = error;
+    return written;
+}
+} // namespace
+
+void ApplicationClipboard::send(int fd)
+{
+    // It may be this thread that reads it, the compositor keeping a copy: a
+    // pipe takes 64 KB, and the rest is not to be waited for here
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
+
+    Sending sending;
+    sending.fd = fd;
+    sending.text = m_text;
+    if (!writeOn(sending)) {
+        ::close(fd);
+        return;
+    }
+
+    sending.notifier = new QSocketNotifier(fd, QSocketNotifier::Write, this);
+    connect(sending.notifier, &QSocketNotifier::activated, this, [this, fd] {
+        for (Sending &one : m_sending) {
+            if (one.fd == fd) {
+                if (!writeOn(one))
+                    finish(fd);
+                return;
+            }
+        }
+    });
+    m_sending.append(sending);
+}
+
+bool ApplicationClipboard::writeOn(Sending &sending)
+{
+    while (sending.written < sending.text.size()) {
+        const ssize_t written = writeWithoutSigpipe(sending.fd, sending.text.constData() + sending.written,
+                                                    size_t(sending.text.size() - sending.written));
+        if (written < 0 && errno == EINTR)
+            continue;
+        if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+            return true;
+        if (written <= 0) {
+            // EPIPE is an application that asked and then went away
+            if (errno != EPIPE)
+                qWarning("ApplicationClipboard: not all of the text was taken: %s", strerror(errno));
+            return false;
+        }
+        sending.written += written;
+    }
+    return false;
+}
+
+void ApplicationClipboard::finish(int fd)
+{
+    for (qsizetype i = 0; i < m_sending.size(); ++i) {
+        if (m_sending.at(i).fd != fd)
+            continue;
+        // From its own signal
+        m_sending.at(i).notifier->setEnabled(false);
+        m_sending.at(i).notifier->deleteLater();
+        ::close(fd);
+        m_sending.removeAt(i);
+        return;
+    }
 }
 
 void ApplicationClipboard::cancelled(wl_data_source *source)

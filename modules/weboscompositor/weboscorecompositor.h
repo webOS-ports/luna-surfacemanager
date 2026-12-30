@@ -381,7 +381,6 @@ private:
     bool m_mouseEventEnabled;
     bool m_keepInputActive;
     bool m_clipboardHasText = false;
-    ApplicationClipboard *m_applicationClipboard = nullptr;
     QSize m_defaultWindowSize;
 
     WebOSShell* m_shell;
@@ -422,6 +421,9 @@ private:
     QMap<QString, QVector<WebOSCompositorWindow *>> m_clusters;
     bool m_registered;
     ExtensionFlags m_extensionFlags;
+    // Last, so that what was built against this class before still finds the
+    // members above where they were
+    ApplicationClipboard *m_applicationClipboard = nullptr;
 };
 
 #endif // WEBOSCORECOMPOSITOR_H

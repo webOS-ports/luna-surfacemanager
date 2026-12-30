@@ -1594,6 +1594,10 @@ void WebOSCoreCompositor::retainedSelectionReceived(QMimeData *mimeData)
 
 void WebOSCoreCompositor::copyToClipboard(const QString &text)
 {
+    if (m_applicationClipboard && m_applicationClipboard->lost()) {
+        delete m_applicationClipboard;
+        m_applicationClipboard = nullptr;
+    }
     if (!m_applicationClipboard) {
         int fd = -1;
         if (!createInProcessClient(this, &fd)) {

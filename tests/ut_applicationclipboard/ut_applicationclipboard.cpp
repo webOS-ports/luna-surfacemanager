@@ -25,6 +25,7 @@
 #include <QWaylandCompositor>
 
 #include <unistd.h>
+#include <wayland-server.h>
 
 namespace {
 
@@ -66,10 +67,12 @@ private Q_SLOTS:
     void testTheLastCopyCounts();
     void testNothingIsNotCopied();
     void testMoreThanAPipeTakesDoesNotBlock();
+    void testTheConnectionIsLost();
     void testAnApplicationThatIsGone();
 
 private:
     Compositor *m_compositor = nullptr;
+    wl_client *m_client = nullptr;
     ApplicationClipboard *m_clipboard = nullptr;
 };
 
@@ -81,7 +84,8 @@ void Ut_ApplicationClipboard::init()
     m_compositor->create();
 
     int fd = -1;
-    QVERIFY(createInProcessClient(m_compositor, &fd));
+    m_client = createInProcessClient(m_compositor, &fd);
+    QVERIFY(m_client);
     m_clipboard = new ApplicationClipboard(fd);
 }
 
@@ -126,9 +130,26 @@ void Ut_ApplicationClipboard::testNothingIsNotCopied()
 // The other end is read by this same thread
 void Ut_ApplicationClipboard::testMoreThanAPipeTakesDoesNotBlock()
 {
-    m_clipboard->copy(QByteArray(300 * 1024, 'x'));
+    // Two bytes a character, so that a cut at 64 KB would show
+    const QString text = QString(150 * 1024, QChar(0x00e9));
+    m_clipboard->copy(text.toUtf8());
     QVERIFY(waitFor(m_compositor, 1));
-    QVERIFY(m_compositor->received.first().startsWith(QLatin1String("xxx")));
+    QCOMPARE(m_compositor->received.first().size(), text.size());
+    QVERIFY(m_compositor->received.first() == text);
+}
+
+// The compositor ended the connection: said, so that another is made
+void Ut_ApplicationClipboard::testTheConnectionIsLost()
+{
+    m_clipboard->copy("one");
+    QVERIFY(waitFor(m_compositor, 1));
+    QVERIFY(!m_clipboard->lost());
+    wl_client_destroy(m_client);
+    m_client = nullptr;
+    QTRY_VERIFY(m_clipboard->lost());
+    m_clipboard->copy("two");
+    QTestEventLoop::instance().enterLoopMSecs(100);
+    QCOMPARE(m_compositor->received, QStringList{QStringLiteral("one")});
 }
 
 void Ut_ApplicationClipboard::testAnApplicationThatIsGone()
