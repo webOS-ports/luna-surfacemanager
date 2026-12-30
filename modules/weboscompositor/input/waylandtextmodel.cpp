@@ -133,7 +133,11 @@ void WaylandTextModel::claimResume(bool suspended)
 {
     QList<QPointer<WaylandTextModel>> &s_suspendedModels = suspendedModels();
     for (const QPointer<WaylandTextModel> &other : std::as_const(s_suspendedModels)) {
-        if (other && other != this && other->m_inputMethod == m_inputMethod)
+        // Only this surface's: another's cannot compete, as a field resumes
+        // only while its own surface has the focus. Its client was not told
+        // that the field is off and would not ask for it again.
+        if (other && other != this && other->m_inputMethod == m_inputMethod
+                && other->m_focusSurface == m_focusSurface)
             other->m_suspended = false;
     }
     s_suspendedModels.removeIf([](const QPointer<WaylandTextModel> &model) {

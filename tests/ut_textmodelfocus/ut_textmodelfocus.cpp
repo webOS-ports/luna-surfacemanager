@@ -199,6 +199,7 @@ private Q_SLOTS:
     void testOnlyTheLastSuspendedFieldComesBack();
     void testFieldReplacedByAnotherStaysOff();
     void testHidingThePanelKeepsTheField();
+    void testFieldComesBackAfterAnotherSurfacesField();
 
 private:
     void focus(App *app);
@@ -474,6 +475,38 @@ void Ut_TextModelFocus::testHidingThePanelKeepsTheField()
     QCOMPARE(imeEvents().count(kShowPanel), 0);
     WaylandTextModel::textModelShowInputPanel(m_a->wire.client(), m_a->field(field));
     QCOMPARE(imeEvents().count(kShowPanel), 1);
+}
+
+void Ut_TextModelFocus::testFieldComesBackAfterAnotherSurfacesField()
+{
+    focus(m_a);
+    const uint32_t fieldA = m_a->newField(m_factory);
+    m_a->activate(fieldA);
+
+    // The other application has a field of its own typed in meanwhile.
+    focus(m_b);
+    const uint32_t fieldB = m_b->newField(m_factory);
+    m_b->activate(fieldB);
+    QCOMPARE(m_b->fieldEvents(fieldB).count(kEnter), 1);
+    QCOMPARE(m_a->fieldEvents(fieldA).count(kLeave), 0);
+
+    // Each comes back with its own surface, and only that one.
+    m_ime->clear();
+    m_a->wire.clear();
+    m_b->wire.clear();
+    focus(m_a);
+    QTRY_COMPARE(m_a->fieldEvents(fieldA).count(kEnter), 1);
+    QTest::qWait(50);
+    QCOMPARE(m_b->fieldEvents(fieldB).count(kEnter), 0);
+    QCOMPARE(imeEvents().count(kActivate), 1);
+
+    m_ime->clear();
+    m_a->wire.clear();
+    focus(m_b);
+    QTRY_COMPARE(m_b->fieldEvents(fieldB).count(kEnter), 1);
+    QTest::qWait(50);
+    QCOMPARE(m_a->fieldEvents(fieldA).count(kEnter), 0);
+    QCOMPARE(imeEvents().count(kActivate), 1);
 }
 
 QTEST_MAIN(Ut_TextModelFocus)
