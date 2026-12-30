@@ -14,8 +14,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#ifndef SYSTEMKEYBOARD_H
-#define SYSTEMKEYBOARD_H
+#ifndef INPUTMETHODBRIDGE_H
+#define INPUTMETHODBRIDGE_H
 
 #include <QPointer>
 #include <QQuickItem>
@@ -27,7 +27,7 @@
 class WaylandTextModel;
 
 /*!
- * The system's keyboard for a text field of the shell's own.
+ * Brings the input method (the on-screen keyboard) to a text field of the shell's own.
  *
  * The compositor offers the input method to its clients, through a text model
  * for each field. The shell is no client, so its fields had no on-screen
@@ -35,7 +35,7 @@ class WaylandTextModel;
  * is an item in this process: what the input method types goes to the item as
  * Qt's input method events, and what the item holds goes back.
  */
-class WEBOS_COMPOSITOR_EXPORT SystemKeyboard : public QObject
+class WEBOS_COMPOSITOR_EXPORT InputMethodBridge : public QObject
 {
     Q_OBJECT
     //! The compositor's inputMethod
@@ -53,8 +53,8 @@ class WEBOS_COMPOSITOR_EXPORT SystemKeyboard : public QObject
     Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged)
 
 public:
-    explicit SystemKeyboard(QObject *parent = nullptr) : QObject(parent) {}
-    ~SystemKeyboard() override;
+    explicit InputMethodBridge(QObject *parent = nullptr) : QObject(parent) {}
+    ~InputMethodBridge() override;
 
     WaylandInputMethod *inputMethod() const { return m_inputMethod; }
     void setInputMethod(WaylandInputMethod *method);
@@ -106,4 +106,4 @@ private:
     bool m_wanted = false; // asked for, whether or not it could be had yet
 };
 
-#endif // SYSTEMKEYBOARD_H
+#endif // INPUTMETHODBRIDGE_H

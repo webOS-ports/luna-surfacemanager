@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#include "systemkeyboard.h"
+#include "inputmethodbridge.h"
 #include "waylandinputmethod.h"
 #include "waylandtextmodel.h"
 #include "../compositorclient.h"
@@ -34,7 +34,7 @@ namespace
 class ToField : public WaylandTextModelDelegate
 {
 public:
-    explicit ToField(SystemKeyboard *keyboard) : k(keyboard) {}
+    explicit ToField(InputMethodBridge *keyboard) : k(keyboard) {}
     void commitString(wl_resource *, uint32_t, const char *text) override { if (k) k->commit(QString::fromUtf8(text)); }
     void preEditString(wl_resource *, uint32_t, const char *text, const char *) override { if (k) k->preedit(QString::fromUtf8(text)); }
     void preEditStyling(wl_resource *, uint32_t, uint32_t, uint32_t, uint32_t) override {}
@@ -49,7 +49,7 @@ public:
     void sendInputPanelRect(wl_resource *, int32_t, int32_t, uint32_t, uint32_t) override {}
 
 private:
-    QPointer<SystemKeyboard> k;
+    QPointer<InputMethodBridge> k;
 };
 
 int qtKey(uint32_t sym)
@@ -72,7 +72,7 @@ int qtKey(uint32_t sym)
 }
 } // namespace
 
-SystemKeyboard::~SystemKeyboard()
+InputMethodBridge::~InputMethodBridge()
 {
     stop();
     if (m_model)
@@ -81,24 +81,24 @@ SystemKeyboard::~SystemKeyboard()
         ::close(m_otherEnd);
 }
 
-void SystemKeyboard::setInputMethod(WaylandInputMethod *method)
+void InputMethodBridge::setInputMethod(WaylandInputMethod *method)
 {
     if (m_inputMethod == method)
         return;
     const bool wanted = m_wanted;
     setActive(false);
     if (m_inputMethod)
-        disconnect(m_inputMethod, &WaylandInputMethod::allowedChanged, this, &SystemKeyboard::retry);
+        disconnect(m_inputMethod, &WaylandInputMethod::allowedChanged, this, &InputMethodBridge::retry);
     m_inputMethod = method;
     if (m_inputMethod)
-        connect(m_inputMethod, &WaylandInputMethod::allowedChanged, this, &SystemKeyboard::retry);
+        connect(m_inputMethod, &WaylandInputMethod::allowedChanged, this, &InputMethodBridge::retry);
     emit changed();
     // Still wanted: with the new one, then
     m_wanted = wanted;
     retry();
 }
 
-void SystemKeyboard::setField(QQuickItem *field)
+void InputMethodBridge::setField(QQuickItem *field)
 {
     if (m_field == field)
         return;
@@ -110,7 +110,7 @@ void SystemKeyboard::setField(QQuickItem *field)
     retry();
 }
 
-void SystemKeyboard::setActive(bool active)
+void InputMethodBridge::setActive(bool active)
 {
     m_wanted = active;
     if (active == m_active)
@@ -123,13 +123,13 @@ void SystemKeyboard::setActive(bool active)
 }
 
 //! What could not be had when it was asked for, now that it may be
-void SystemKeyboard::retry()
+void InputMethodBridge::retry()
 {
     if (m_wanted && !m_active && m_field && m_inputMethod && m_inputMethod->allowed() && start())
         emit activeChanged();
 }
 
-bool SystemKeyboard::start()
+bool InputMethodBridge::start()
 {
     if (!m_field || !m_inputMethod) {
         qWarning() << "No field, or no input method to type in it with";
@@ -158,7 +158,7 @@ bool SystemKeyboard::start()
     return true;
 }
 
-void SystemKeyboard::stop()
+void InputMethodBridge::stop()
 {
     if (!m_active)
         return;
@@ -171,7 +171,7 @@ void SystemKeyboard::stop()
     }
 }
 
-void SystemKeyboard::left()
+void InputMethodBridge::left()
 {
     if (!m_active)
         return;
@@ -182,7 +182,7 @@ void SystemKeyboard::left()
     emit lost();
 }
 
-void SystemKeyboard::update()
+void InputMethodBridge::update()
 {
     if (!m_active || !m_field || !m_model)
         return;
@@ -193,7 +193,7 @@ void SystemKeyboard::update()
     m_model->setSurroundingText(text, uint32_t(cursor), uint32_t(anchor));
 }
 
-void SystemKeyboard::commit(const QString &text)
+void InputMethodBridge::commit(const QString &text)
 {
     if (!m_active || !m_field)
         return;
@@ -204,7 +204,7 @@ void SystemKeyboard::commit(const QString &text)
     update();
 }
 
-void SystemKeyboard::preedit(const QString &text)
+void InputMethodBridge::preedit(const QString &text)
 {
     if (!m_active || !m_field || (text.isEmpty() && m_preedit.isEmpty()))
         return;
@@ -217,7 +217,7 @@ void SystemKeyboard::preedit(const QString &text)
     QCoreApplication::sendEvent(m_field, &event);
 }
 
-void SystemKeyboard::remove(int start, int length)
+void InputMethodBridge::remove(int start, int length)
 {
     if (!m_active || !m_field)
         return;
@@ -227,7 +227,7 @@ void SystemKeyboard::remove(int start, int length)
     update();
 }
 
-void SystemKeyboard::setModifiersMap(const QByteArray &names)
+void InputMethodBridge::setModifiersMap(const QByteArray &names)
 {
     m_modifiers.clear();
     for (const QByteArray &name : names.split('\0')) {
@@ -244,7 +244,7 @@ void SystemKeyboard::setModifiersMap(const QByteArray &names)
     }
 }
 
-Qt::KeyboardModifiers SystemKeyboard::qtModifiers(uint32_t mask) const
+Qt::KeyboardModifiers InputMethodBridge::qtModifiers(uint32_t mask) const
 {
     Qt::KeyboardModifiers modifiers;
     for (qsizetype bit = 0; bit < m_modifiers.size() && bit < 32; ++bit) {
@@ -254,7 +254,7 @@ Qt::KeyboardModifiers SystemKeyboard::qtModifiers(uint32_t mask) const
     return modifiers;
 }
 
-void SystemKeyboard::key(uint32_t sym, bool pressed, uint32_t modifiers)
+void InputMethodBridge::key(uint32_t sym, bool pressed, uint32_t modifiers)
 {
     if (!m_active || !m_field)
         return;

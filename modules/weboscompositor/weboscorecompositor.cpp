@@ -67,7 +67,7 @@
 #include "webosinputmethod.h"
 #include "waylandinputmethod.h"
 #include "waylandinputmethodmanager.h"
-#include "systemkeyboard.h"
+#include "inputmethodbridge.h"
 
 #include "weboskeyboard.h"
 #include "webostablet/webostablet.h"
@@ -605,7 +605,7 @@ void WebOSCoreCompositor::registerTypes()
     qmlRegisterUncreatableType<WebOSCompositorWindow>("WebOSCoreCompositor", 1, 0, "CompositorWindow", QLatin1String("Not allowed to create CompositorWindow"));
     qmlRegisterType<WebOSSurfaceItemMirror>("WebOSCoreCompositor", 1, 0, "SurfaceItemMirror");
 
-    qmlRegisterType<SystemKeyboard>("WebOSCoreCompositor", 1, 0, "SystemKeyboard");
+    qmlRegisterType<InputMethodBridge>("WebOSCoreCompositor", 1, 0, "InputMethodBridge");
 
     qmlRegisterType<DebugTouchPoint>("WebOSCoreCompositor", 1, 0, "DebugTouchPoint");
     qmlRegisterType<DebugTouchEvent>("WebOSCoreCompositor", 1, 0, "DebugTouchEvent");

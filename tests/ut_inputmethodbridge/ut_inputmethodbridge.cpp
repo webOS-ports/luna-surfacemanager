@@ -18,7 +18,7 @@
 // applications use: what it sends arrives in the item, and it is told what the
 // item holds.
 
-#include "systemkeyboard.h"
+#include "inputmethodbridge.h"
 #include "waylandinputmethod.h"
 #include "waylandinputmethodcontext.h"
 #include "waylandinputmethodmanager.h"
@@ -90,7 +90,7 @@ WaylandInputMethod *WaylandTextModelFactory::findInputMethod(int displayId)
     return nullptr;
 }
 
-class Ut_SystemKeyboard : public QObject
+class Ut_InputMethodBridge : public QObject
 {
     Q_OBJECT
 
@@ -129,13 +129,13 @@ private:
     QQmlEngine m_engine;
     QQuickWindow *m_window = nullptr;
     QQuickItem *m_field = nullptr;
-    SystemKeyboard *m_keyboard = nullptr;
+    InputMethodBridge *m_keyboard = nullptr;
 };
 
-void Ut_SystemKeyboard::initTestCase()
+void Ut_InputMethodBridge::initTestCase()
 {
     m_compositor = new QWaylandCompositor;
-    m_compositor->setSocketName(QByteArray("ut-systemkeyboard-") + QByteArray::number(QCoreApplication::applicationPid()));
+    m_compositor->setSocketName(QByteArray("ut-inputmethodbridge-") + QByteArray::number(QCoreApplication::applicationPid()));
     m_compositor->create();
 
     m_method = new WaylandInputMethod(m_compositor);
@@ -148,7 +148,7 @@ void Ut_SystemKeyboard::initTestCase()
     QVERIFY(m_method->handle());
 }
 
-void Ut_SystemKeyboard::cleanupTestCase()
+void Ut_InputMethodBridge::cleanupTestCase()
 {
     m_method->setHandle(nullptr);
     delete m_ime;
@@ -159,7 +159,7 @@ void Ut_SystemKeyboard::cleanupTestCase()
     m_compositor = nullptr;
 }
 
-void Ut_SystemKeyboard::init()
+void Ut_InputMethodBridge::init()
 {
     m_window = new QQuickWindow;
     QQmlComponent component(&m_engine);
@@ -172,13 +172,13 @@ void Ut_SystemKeyboard::init()
     QVERIFY(QTest::qWaitForWindowActive(m_window));
     m_field->forceActiveFocus();
 
-    m_keyboard = new SystemKeyboard;
+    m_keyboard = new InputMethodBridge;
     m_keyboard->setInputMethod(m_method);
     m_keyboard->setField(m_field);
     m_ime->clear();
 }
 
-void Ut_SystemKeyboard::cleanup()
+void Ut_InputMethodBridge::cleanup()
 {
     delete m_keyboard;
     m_keyboard = nullptr;
@@ -193,7 +193,7 @@ void Ut_SystemKeyboard::cleanup()
     QCOMPARE(m_method->active(), false);
 }
 
-void Ut_SystemKeyboard::testTyping()
+void Ut_InputMethodBridge::testTyping()
 {
     m_keyboard->setActive(true);
     QVERIFY(m_keyboard->active());
@@ -208,7 +208,7 @@ void Ut_SystemKeyboard::testTyping()
     QCOMPARE(imeEvents().last(), kDeactivate);
 }
 
-void Ut_SystemKeyboard::testAWordBeingTypedStays()
+void Ut_InputMethodBridge::testAWordBeingTypedStays()
 {
     m_keyboard->setActive(true);
     WaylandInputMethodContext::preEditCursor(m_ime->client(), context(), 0, 2);
@@ -219,7 +219,7 @@ void Ut_SystemKeyboard::testAWordBeingTypedStays()
     QCOMPARE(text(), QStringLiteral("abcd"));
 }
 
-void Ut_SystemKeyboard::testKeys()
+void Ut_InputMethodBridge::testKeys()
 {
     m_keyboard->setActive(true);
     press('c');
@@ -236,14 +236,14 @@ void Ut_SystemKeyboard::testKeys()
     QCOMPARE(text(), QStringLiteral("ab\u20ac\u04307"));
 }
 
-void Ut_SystemKeyboard::testDeletingAroundTheCursor()
+void Ut_InputMethodBridge::testDeletingAroundTheCursor()
 {
     m_keyboard->setActive(true);
     WaylandInputMethodContext::deleteSurroundingText(m_ime->client(), context(), 0, -1, 1);
     QCOMPARE(text(), QStringLiteral("a"));
 }
 
-void Ut_SystemKeyboard::testTheInputMethodIsTold()
+void Ut_InputMethodBridge::testTheInputMethodIsTold()
 {
     m_keyboard->setProperty("contentPurpose", 5);
     m_keyboard->setActive(true);
@@ -256,12 +256,12 @@ void Ut_SystemKeyboard::testTheInputMethodIsTold()
     QCOMPARE(m_ime->serverObjectEvents(), QList<uint16_t>{kSurroundingText});
 }
 
-void Ut_SystemKeyboard::testTheInputMethodGoesToAnotherField()
+void Ut_InputMethodBridge::testTheInputMethodGoesToAnotherField()
 {
     m_keyboard->setActive(true);
-    QSignalSpy lost(m_keyboard, &SystemKeyboard::lost);
+    QSignalSpy lost(m_keyboard, &InputMethodBridge::lost);
 
-    SystemKeyboard other;
+    InputMethodBridge other;
     other.setInputMethod(m_method);
     other.setField(m_field);
     other.setActive(true);
@@ -271,7 +271,7 @@ void Ut_SystemKeyboard::testTheInputMethodGoesToAnotherField()
     QVERIFY(m_method->active());
 }
 
-void Ut_SystemKeyboard::testTheFieldGoesAway()
+void Ut_InputMethodBridge::testTheFieldGoesAway()
 {
     m_keyboard->setActive(true);
     delete m_field;
@@ -282,7 +282,7 @@ void Ut_SystemKeyboard::testTheFieldGoesAway()
     QVERIFY(!m_method->active());
 }
 
-void Ut_SystemKeyboard::testNotAllowed()
+void Ut_InputMethodBridge::testNotAllowed()
 {
     m_method->setAllowed(false);
     m_keyboard->setActive(true);
@@ -290,7 +290,7 @@ void Ut_SystemKeyboard::testNotAllowed()
     QVERIFY(!m_method->active());
 
     // Still wanted when it is allowed again: nobody sets it a second time
-    QSignalSpy changed(m_keyboard, &SystemKeyboard::activeChanged);
+    QSignalSpy changed(m_keyboard, &InputMethodBridge::activeChanged);
     m_method->setAllowed(true);
     QVERIFY(m_keyboard->active());
     QVERIFY(m_method->active());
@@ -305,7 +305,7 @@ void Ut_SystemKeyboard::testNotAllowed()
 
 // The first field after boot: the input method is started for it, and is told
 // of the field when it is there
-void Ut_SystemKeyboard::testTheInputMethodIsNotRunningYet()
+void Ut_InputMethodBridge::testTheInputMethodIsNotRunningYet()
 {
     auto *manager = static_cast<RunningInputMethod *>(m_method->inputMethodManager());
     manager->running = false;
@@ -326,7 +326,7 @@ void Ut_SystemKeyboard::testTheInputMethodIsNotRunningYet()
     QCOMPARE(text(), QStringLiteral("abc"));
 }
 
-void Ut_SystemKeyboard::testModifiers()
+void Ut_InputMethodBridge::testModifiers()
 {
     m_keyboard->setActive(true);
     // As Maliit names them
@@ -346,7 +346,7 @@ void Ut_SystemKeyboard::testModifiers()
     QCOMPARE(m_field->property("cursorPosition").toInt(), 1);
 }
 
-void Ut_SystemKeyboard::testTwice()
+void Ut_InputMethodBridge::testTwice()
 {
     m_keyboard->setActive(true);
     m_keyboard->setActive(false);
@@ -357,6 +357,6 @@ void Ut_SystemKeyboard::testTwice()
     QCOMPARE(text(), QStringLiteral("abc"));
 }
 
-QTEST_MAIN(Ut_SystemKeyboard)
+QTEST_MAIN(Ut_InputMethodBridge)
 
-#include "ut_systemkeyboard.moc"
+#include "ut_inputmethodbridge.moc"

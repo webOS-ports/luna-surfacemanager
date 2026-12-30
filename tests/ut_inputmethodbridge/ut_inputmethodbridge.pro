@@ -14,12 +14,12 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-# SystemKeyboard typing in a text field of the shell's own, with the real text
+# InputMethodBridge typing in a text field of the shell's own, with the real text
 # model and context, on a plain QWaylandCompositor.
 #
 # The sources are built in for the reason given in ut_textmodelfocus.pro.
 
-TARGET = ut_systemkeyboard
+TARGET = ut_inputmethodbridge
 CONFIG += testcase
 QT += testlib gui-private quick waylandcompositor waylandcompositor-private weboscompositor
 
@@ -34,10 +34,10 @@ PKGCONFIG += wayland-webos-server
 LIBS += -lwayland-server -lxkbcommon
 
 SOURCES += \
-    ut_systemkeyboard.cpp \
+    ut_inputmethodbridge.cpp \
     ../../modules/weboscompositor/compositorclient.cpp \
     ../../modules/weboscompositor/webossurface.cpp \
-    ../../modules/weboscompositor/input/systemkeyboard.cpp \
+    ../../modules/weboscompositor/input/inputmethodbridge.cpp \
     ../../modules/weboscompositor/input/waylandtextmodel.cpp \
     ../../modules/weboscompositor/input/waylandinputmethodcontext.cpp \
     ../../modules/weboscompositor/input/waylandinputpanel.cpp \
@@ -47,7 +47,7 @@ HEADERS += \
     ../fakewlclient.h \
     ../../modules/weboscompositor/compositorclient.h \
     ../../modules/weboscompositor/webossurface.h \
-    ../../modules/weboscompositor/input/systemkeyboard.h \
+    ../../modules/weboscompositor/input/inputmethodbridge.h \
     ../../modules/weboscompositor/input/waylandtextmodel.h \
     ../../modules/weboscompositor/input/waylandinputmethodcontext.h \
     ../../modules/weboscompositor/input/waylandinputpanel.h \
