@@ -190,8 +190,9 @@ private:
     //! queued from the focus signals, so that the item's focusInEvent() has
     //! given the surface the seat's keyboard first.
     void resumeIfFocused();
-    //! Only one field per input method is brought back: the last one to be
-    //! suspended, and none once another field is active. Forgets the others'.
+    //! Only one field per surface is brought back: the last one to be
+    //! suspended, and none once another field of it is active. Forgets the
+    //! surface's others. Fields of other surfaces wait for their own.
     void claimResume(bool suspended);
 
     QPointer<WaylandInputMethod> m_inputMethod;
