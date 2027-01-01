@@ -92,6 +92,10 @@ public:
     void suspend();
     bool isSuspended() const { return m_suspended; }
 
+    //! As a client's hide_input_panel: a resumed activation does not bring the
+    //! panel back either.
+    void hidePanel();
+
     //! What the client last sent for its field, kept while the input method
     //! is not listening, to hand to it again when an activation resumes. A
     //! text model lives as long as one activation of a field, so none of it is
