@@ -52,6 +52,7 @@ class WebOSInputDevice;
 #endif
 class WebOSForeign;
 class WebOSTablet;
+class ApplicationClipboard;
 
 /*!
  * \class WebOSCoreCompositor class
@@ -182,6 +183,9 @@ public:
 
     bool keepInputActive() { return m_keepInputActive; }
     bool clipboardHasText() const { return m_clipboardHasText; }
+    //! Copies text of the shell's own for the applications to paste. QClipboard,
+    //! which its text fields copy to, is not theirs.
+    Q_INVOKABLE void copyToClipboard(const QString &text);
     void setKeepInputActive(bool enable);
 
     QSize defaultWindowSize() const { return m_defaultWindowSize; }
@@ -417,6 +421,9 @@ private:
     QMap<QString, QVector<WebOSCompositorWindow *>> m_clusters;
     bool m_registered;
     ExtensionFlags m_extensionFlags;
+    // Last, so that what was built against this class before still finds the
+    // members above where they were
+    ApplicationClipboard *m_applicationClipboard = nullptr;
 };
 
 #endif // WEBOSCORECOMPOSITOR_H

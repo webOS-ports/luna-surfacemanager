@@ -25,6 +25,7 @@
 #include "waylandtextmodelfactory.h"
 #include "waylandinputpanelfactory.h"
 #include "waylandinputmethodmanager.h"
+#include "waylandtextmodel.h"
 
 WaylandPrimaryInputMethod::WaylandPrimaryInputMethod(QWaylandCompositor* compositor)
     : WaylandInputMethod(compositor)
@@ -70,6 +71,7 @@ void WaylandPrimaryInputMethod::insert()
     qInfo() << method << "inserted at" << displayId;
     m_methods[displayId] = method;
     emit methodsChanged();
+    WaylandTextModel::inputMethodArrived();
 }
 
 void WaylandPrimaryInputMethod::bind(struct wl_client *client, void *data, uint32_t version, uint32_t id)

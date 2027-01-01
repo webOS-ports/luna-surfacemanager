@@ -59,12 +59,15 @@
 
 #include "webossurfacegroupcompositor.h"
 #include "webosscreenshot.h"
+#include "compositorclient.h"
+#include "applicationclipboard.h"
 
 // Needed extra for type registration
 #include "weboskeyfilter.h"
 #include "webosinputmethod.h"
 #include "waylandinputmethod.h"
 #include "waylandinputmethodmanager.h"
+#include "inputmethodbridge.h"
 
 #include "weboskeyboard.h"
 #include "webostablet/webostablet.h"
@@ -601,6 +604,8 @@ void WebOSCoreCompositor::registerTypes()
     qmlRegisterUncreatableType<WebOSKeyPolicy>("WebOSCoreCompositor", 1, 0, "KeyPolicy", QLatin1String("Not allowed to create KeyPolicy instance"));
     qmlRegisterUncreatableType<WebOSCompositorWindow>("WebOSCoreCompositor", 1, 0, "CompositorWindow", QLatin1String("Not allowed to create CompositorWindow"));
     qmlRegisterType<WebOSSurfaceItemMirror>("WebOSCoreCompositor", 1, 0, "SurfaceItemMirror");
+
+    qmlRegisterType<InputMethodBridge>("WebOSCoreCompositor", 1, 0, "InputMethodBridge");
 
     qmlRegisterType<DebugTouchPoint>("WebOSCoreCompositor", 1, 0, "DebugTouchPoint");
     qmlRegisterType<DebugTouchEvent>("WebOSCoreCompositor", 1, 0, "DebugTouchEvent");
@@ -1585,6 +1590,23 @@ void WebOSCoreCompositor::retainedSelectionReceived(QMimeData *mimeData)
         m_clipboardHasText = hasText;
         emit clipboardHasTextChanged();
     }
+}
+
+void WebOSCoreCompositor::copyToClipboard(const QString &text)
+{
+    if (m_applicationClipboard && m_applicationClipboard->lost()) {
+        delete m_applicationClipboard;
+        m_applicationClipboard = nullptr;
+    }
+    if (!m_applicationClipboard) {
+        int fd = -1;
+        if (!createInProcessClient(this, &fd)) {
+            qWarning() << "No client to copy with";
+            return;
+        }
+        m_applicationClipboard = new ApplicationClipboard(fd, this);
+    }
+    m_applicationClipboard->copy(text.toUtf8());
 }
 
 void WebOSCoreCompositor::updateCursorFocus()

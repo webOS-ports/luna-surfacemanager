@@ -26,7 +26,8 @@ load(qt_build_paths)
 QT += qml quick waylandcompositor quick-private core-private waylandcompositor-private weboscompositorextension
 CONFIG += debug
 
-LIBS += -lxkbcommon
+# wayland-client for ApplicationClipboard
+LIBS += -lxkbcommon -lwayland-client
 
 DEFINES += WEBOS_INSTALL_QML=\\\"$$WEBOS_INSTALL_QML\\\" \
            WEBOS_INSTALL_QTPLUGINSDIR=\\\"$$WEBOS_INSTALL_QTPLUGINSDIR\\\"
@@ -71,6 +72,8 @@ HEADERS += \
     compositorextensionfactory.h \
     unixsignalhandler.h \
     updatescheduler.h \
+    compositorclient.h \
+    applicationclipboard.h \
     profiler.h \
     debugtypes.h
 
@@ -94,6 +97,8 @@ SOURCES += \
     compositorextensionfactory.cpp \
     unixsignalhandler.cpp \
     updatescheduler.cpp \
+    compositorclient.cpp \
+    applicationclipboard.cpp \
     profiler.cpp \
     debugtypes.cpp
 

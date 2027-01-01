@@ -17,7 +17,9 @@
 TEMPLATE = subdirs
 
 SUBDIRS = \
+    ut_applicationclipboard \
     ut_displaypower \
+    ut_inputmethodbridge \
     ut_inputmethodgrab \
     ut_inputpanelrectfollower \
     ut_modifierstate \

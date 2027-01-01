@@ -27,7 +27,8 @@ SOURCES += \
     $$PWD/waylandprimaryinputmethod.cpp \
     $$PWD/waylandinputpanelfactory.cpp \
     $$PWD/waylandinputpanel.cpp \
-    $$PWD/waylandinputmethodmanager.cpp
+    $$PWD/waylandinputmethodmanager.cpp \
+    $$PWD/inputmethodbridge.cpp
 
 HEADERS += \
     $$PWD/waylandtextmodelfactory.h \
@@ -38,4 +39,5 @@ HEADERS += \
     $$PWD/waylandprimaryinputmethod.h \
     $$PWD/waylandinputpanelfactory.h \
     $$PWD/waylandinputpanel.h \
-    $$PWD/waylandinputmethodmanager.h
+    $$PWD/waylandinputmethodmanager.h \
+    $$PWD/inputmethodbridge.h

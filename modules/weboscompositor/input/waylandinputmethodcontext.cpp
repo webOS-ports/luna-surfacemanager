@@ -537,6 +537,11 @@ void WaylandInputMethodContext::continueTextModelActivation()
     disconnect(m_inputMethod->inputMethodManager(), SIGNAL(inputMethodAvaliable()),
         this, SLOT(continueTextModelActivation()));
 
+    // The input method was not running when the field was activated, and what
+    // the client said of its field since went to nobody: its kind, its text,
+    // and that it wants the panel. It does not say any of it again, so the
+    // first field after boot had a keyboard of no particular kind, or none.
+    m_replayPending = true;
     activateTextModel();
 }
 
