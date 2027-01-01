@@ -133,9 +133,12 @@ void WaylandTextModel::claimResume(bool suspended)
 {
     QList<QPointer<WaylandTextModel>> &s_suspendedModels = suspendedModels();
     for (const QPointer<WaylandTextModel> &other : std::as_const(s_suspendedModels)) {
-        // A field held for want of an input method has none to compare, and
-        // will have this one
-        if (other && other != this
+        // Only this surface's: another's cannot compete, as a field resumes
+        // only while its own surface has the focus. Its client was not told
+        // that the field is off and would not ask for it again. A field held
+        // for want of an input method has none to compare, and will have this
+        // one.
+        if (other && other != this && other->m_focusSurface == m_focusSurface
                 && (!m_inputMethod || !other->m_inputMethod || other->m_inputMethod == m_inputMethod))
             other->m_suspended = false;
     }
@@ -513,10 +516,14 @@ void WaylandTextModel::textModelShowInputPanel(struct wl_client *client, struct 
 void WaylandTextModel::textModelHideInputPanel(struct wl_client *client, struct wl_resource *resource)
 {
     WaylandTextModel* that = static_cast<WaylandTextModel*>(resource->data);
-    that->m_fieldState.panelRequested = false;
-    if (that->isActive()) {
-        emit that->hideInputPanel();
-    }
+    that->hidePanel();
+}
+
+void WaylandTextModel::hidePanel()
+{
+    m_fieldState.panelRequested = false;
+    if (isActive())
+        emit hideInputPanel();
 }
 
 void WaylandTextModel::textModelSetInputPanelRect(struct wl_client *client, struct wl_resource *resource, int32_t x, int32_t y, uint32_t width, uint32_t height)

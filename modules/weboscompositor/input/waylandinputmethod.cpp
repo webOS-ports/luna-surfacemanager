@@ -178,6 +178,13 @@ QVariant WaylandInputMethod::cursorRectangleIn(QQuickItem *item) const
                                     : clientItem->mapRectToScene(inClient));
 }
 
+void WaylandInputMethod::hidePanel()
+{
+    WaylandTextModel *model = m_activeContext ? m_activeContext->textModel() : nullptr;
+    if (model)
+        model->hidePanel();
+}
+
 void WaylandInputMethod::deactivate()
 {
     if (m_activeContext) {

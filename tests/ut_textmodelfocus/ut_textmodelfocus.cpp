@@ -51,6 +51,7 @@ constexpr uint16_t kLeave = 9;
 constexpr uint16_t kActivate = 0;
 constexpr uint16_t kDeactivate = 1;
 constexpr uint16_t kShowPanel = 2;
+constexpr uint16_t kHidePanel = 3;
 // input_method_context events
 constexpr uint16_t kSurroundingText = 0;
 constexpr uint16_t kContentType = 2;
@@ -201,8 +202,11 @@ private Q_SLOTS:
     void testFieldTheClientEndedStaysEnded();
     void testOnlyTheLastSuspendedFieldComesBack();
     void testFieldReplacedByAnotherStaysOff();
+    void testHidingThePanelKeepsTheField();
+    void testFieldComesBackAfterAnotherSurfacesField();
     void testFieldActivatedBeforeTheInputMethodRuns();
     void testFieldActivatedBeforeThereIsAnInputMethod();
+    void testHeldFieldsOfTwoSurfacesBothComeBack();
 
 private:
     void focus(App *app);
@@ -456,6 +460,63 @@ void Ut_TextModelFocus::testFieldReplacedByAnotherStaysOff()
     QCOMPARE(imeEvents().count(kActivate), 1);
 }
 
+void Ut_TextModelFocus::testHidingThePanelKeepsTheField()
+{
+    m_method->hidePanel(); // nothing to hide
+
+    focus(m_a);
+    const uint32_t field = m_a->newField(m_factory);
+    m_a->activate(field);
+    WaylandTextModel::textModelShowInputPanel(m_a->wire.client(), m_a->field(field));
+
+    m_method->hidePanel();
+    QCOMPARE(imeEvents().count(kHidePanel), 1);
+    QCOMPARE(imeEvents().count(kDeactivate), 0);
+    QCOMPARE(m_a->fieldEvents(field).count(kLeave), 0);
+    QVERIFY(m_method->active());
+
+    // It stays away over a change of focus, and comes when the client asks
+    focus(m_b);
+    m_ime->clear();
+    focus(m_a);
+    QTRY_COMPARE(imeEvents().count(kActivate), 1);
+    QCOMPARE(imeEvents().count(kShowPanel), 0);
+    WaylandTextModel::textModelShowInputPanel(m_a->wire.client(), m_a->field(field));
+    QCOMPARE(imeEvents().count(kShowPanel), 1);
+}
+
+void Ut_TextModelFocus::testFieldComesBackAfterAnotherSurfacesField()
+{
+    focus(m_a);
+    const uint32_t fieldA = m_a->newField(m_factory);
+    m_a->activate(fieldA);
+
+    // The other application has a field of its own typed in meanwhile.
+    focus(m_b);
+    const uint32_t fieldB = m_b->newField(m_factory);
+    m_b->activate(fieldB);
+    QCOMPARE(m_b->fieldEvents(fieldB).count(kEnter), 1);
+    QCOMPARE(m_a->fieldEvents(fieldA).count(kLeave), 0);
+
+    // Each comes back with its own surface, and only that one.
+    m_ime->clear();
+    m_a->wire.clear();
+    m_b->wire.clear();
+    focus(m_a);
+    QTRY_COMPARE(m_a->fieldEvents(fieldA).count(kEnter), 1);
+    QTest::qWait(50);
+    QCOMPARE(m_b->fieldEvents(fieldB).count(kEnter), 0);
+    QCOMPARE(imeEvents().count(kActivate), 1);
+
+    m_ime->clear();
+    m_a->wire.clear();
+    focus(m_b);
+    QTRY_COMPARE(m_b->fieldEvents(fieldB).count(kEnter), 1);
+    QTest::qWait(50);
+    QCOMPARE(m_a->fieldEvents(fieldA).count(kEnter), 0);
+    QCOMPARE(imeEvents().count(kActivate), 1);
+}
+
 // The first field after boot, First Use's: the input method is started for it.
 // What the application says of the field meanwhile it says once.
 void Ut_TextModelFocus::testFieldActivatedBeforeTheInputMethodRuns()
@@ -521,6 +582,28 @@ void Ut_TextModelFocus::testFieldActivatedBeforeThereIsAnInputMethod()
     focus(m_a);
     QTRY_COMPARE(imeEvents().count(kActivate), 1);
     QCOMPARE(m_a->fieldEvents(second).count(kEnter), 1);
+}
+
+// Two applications' fields held while there is no input method: each waits for
+// its own surface, and neither takes the other's place.
+void Ut_TextModelFocus::testHeldFieldsOfTwoSurfacesBothComeBack()
+{
+    s_noMethod = true;
+    focus(m_a);
+    const uint32_t fieldA = m_a->newField(m_factory);
+    m_a->activate(fieldA);
+    focus(m_b);
+    const uint32_t fieldB = m_b->newField(m_factory);
+    m_b->activate(fieldB);
+
+    s_noMethod = false;
+    WaylandTextModel::inputMethodArrived();
+    QTRY_COMPARE(m_b->fieldEvents(fieldB).count(kEnter), 1);
+    QTest::qWait(50);
+    QCOMPARE(m_a->fieldEvents(fieldA).count(kEnter), 0);
+
+    focus(m_a);
+    QTRY_COMPARE(m_a->fieldEvents(fieldA).count(kEnter), 1);
 }
 
 QTEST_MAIN(Ut_TextModelFocus)

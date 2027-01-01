@@ -107,6 +107,10 @@ public:
     void setSurroundingText(const QString &text, uint32_t cursor, uint32_t anchor);
     void requestPanel(bool shown);
 
+    //! As a client's hide_input_panel: a resumed activation does not bring the
+    //! panel back either.
+    void hidePanel();
+
     //! What the client last sent for its field, kept while the input method
     //! is not listening, to hand to it again when an activation resumes. A
     //! text model lives as long as one activation of a field, so none of it is
@@ -201,8 +205,9 @@ private:
     //! queued from the focus signals, so that the item's focusInEvent() has
     //! given the surface the seat's keyboard first.
     void resumeIfFocused();
-    //! Only one field per input method is brought back: the last one to be
-    //! suspended, and none once another field is active. Forgets the others'.
+    //! Only one field per surface is brought back: the last one to be
+    //! suspended, and none once another field of it is active. Forgets the
+    //! surface's others. Fields of other surfaces wait for their own.
     void claimResume(bool suspended);
 
     QPointer<WaylandInputMethod> m_inputMethod;
